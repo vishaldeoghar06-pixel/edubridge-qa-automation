@@ -1,19 +1,16 @@
 import { runMarker, uniqueId } from '../utils/run-id';
 import { generatedUserPassword } from '../utils/env';
-import type {
-  AssignmentInput,
-  CategoryInput,
-  CourseInput,
-  QuizInput,
-  UserInput,
-} from './types';
+import type { AssignmentInput, CategoryInput, CourseInput, QuizInput, UserInput } from './types';
 
 /**
  * Builders return complete, valid, *unique* inputs. Tests override only what they care about,
  * which keeps intent visible ("a course with completion enabled") and data collision-free on the
  * shared sandbox: every name carries the run marker and a per-worker unique id.
  */
-export function buildCategory(workerIndex: number, overrides: Partial<CategoryInput> = {}): CategoryInput {
+export function buildCategory(
+  workerIndex: number,
+  overrides: Partial<CategoryInput> = {},
+): CategoryInput {
   const id = uniqueId(workerIndex);
   return { name: `${runMarker} Category ${id}`, idnumber: id, ...overrides };
 }
@@ -49,7 +46,10 @@ export function buildUser(workerIndex: number, overrides: Partial<UserInput> = {
   };
 }
 
-export function buildAssignment(workerIndex: number, overrides: Partial<AssignmentInput> = {}): AssignmentInput {
+export function buildAssignment(
+  workerIndex: number,
+  overrides: Partial<AssignmentInput> = {},
+): AssignmentInput {
   return {
     name: `Essay ${uniqueId(workerIndex).slice(-8)}`,
     description: 'Write one paragraph about why tests should be independent.',

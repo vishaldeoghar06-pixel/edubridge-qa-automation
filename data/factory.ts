@@ -87,8 +87,13 @@ export class TestDataFactory {
       }
     };
 
-    if (this.courses.length && !(await attempt('courses', () => this.api.deleteCourses(this.courses)))) return [];
-    if (this.users.length && !(await attempt('users', () => this.api.deleteUsers(this.users)))) return [];
+    if (
+      this.courses.length &&
+      !(await attempt('courses', () => this.api.deleteCourses(this.courses)))
+    )
+      return [];
+    if (this.users.length && !(await attempt('users', () => this.api.deleteUsers(this.users))))
+      return [];
     for (const id of [...this.categories].reverse()) {
       if (!(await attempt(`category ${id}`, () => this.api.deleteCategory(id)))) return [];
     }

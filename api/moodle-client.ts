@@ -47,14 +47,19 @@ export class MoodleClient {
     if (failure.success) {
       const error = toMoodleError(wsfunction, failure.data);
       if (error instanceof MoodleInvalidTokenError && this.tokenProvenValid) {
-        throw new SandboxResetError(`a token that worked earlier in this run is now rejected by ${wsfunction}`);
+        throw new SandboxResetError(
+          `a token that worked earlier in this run is now rejected by ${wsfunction}`,
+        );
       }
       throw error;
     }
 
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
-      throw new MoodleSchemaError(wsfunction, parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'));
+      throw new MoodleSchemaError(
+        wsfunction,
+        parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'),
+      );
     }
     this.tokenProvenValid = true;
     return parsed.data;

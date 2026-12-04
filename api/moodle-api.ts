@@ -51,7 +51,11 @@ export class MoodleApi {
   }
 
   deleteCategory(id: number) {
-    return this.client.call('core_course_delete_categories', { categories: [{ id, recursive: 1 }] }, VoidSchema);
+    return this.client.call(
+      'core_course_delete_categories',
+      { categories: [{ id, recursive: 1 }] },
+      VoidSchema,
+    );
   }
 
   // ---- courses
@@ -77,7 +81,10 @@ export class MoodleApi {
     return required(created, 'course').id;
   }
 
-  async getCourseBy(field: 'id' | 'shortname' | 'idnumber', value: string | number): Promise<Course | undefined> {
+  async getCourseBy(
+    field: 'id' | 'shortname' | 'idnumber',
+    value: string | number,
+  ): Promise<Course | undefined> {
     const { courses } = await this.client.call(
       'core_course_get_courses_by_field',
       { field, value },
@@ -99,7 +106,11 @@ export class MoodleApi {
   }
 
   getContents(courseId: number) {
-    return this.client.call('core_course_get_contents', { courseid: courseId }, CourseContentsSchema);
+    return this.client.call(
+      'core_course_get_contents',
+      { courseid: courseId },
+      CourseContentsSchema,
+    );
   }
 
   // ---- users
@@ -162,16 +173,28 @@ export class MoodleApi {
   }
 
   enrolledUsers(courseId: number) {
-    return this.client.call('core_enrol_get_enrolled_users', { courseid: courseId }, EnrolledUsersSchema);
+    return this.client.call(
+      'core_enrol_get_enrolled_users',
+      { courseid: courseId },
+      EnrolledUsersSchema,
+    );
   }
 
   // ---- activities
   assignments(courseIds: number[] = []) {
-    return this.client.call('mod_assign_get_assignments', { courseids: courseIds }, AssignmentsResponseSchema);
+    return this.client.call(
+      'mod_assign_get_assignments',
+      { courseids: courseIds },
+      AssignmentsResponseSchema,
+    );
   }
 
   pages(courseIds: number[]) {
-    return this.client.call('mod_page_get_pages_by_courses', { courseids: courseIds }, PagesResponseSchema);
+    return this.client.call(
+      'mod_page_get_pages_by_courses',
+      { courseids: courseIds },
+      PagesResponseSchema,
+    );
   }
 
   /** Student-side seeding: save online text then submit, as the mobile app does. */

@@ -22,7 +22,12 @@ export const TokenErrorSchema = z
   .passthrough();
 
 export const WarningSchema = z
-  .object({ item: z.string().optional(), itemid: z.number().optional(), warningcode: z.string(), message: z.string() })
+  .object({
+    item: z.string().optional(),
+    itemid: z.number().optional(),
+    warningcode: z.string(),
+    message: z.string(),
+  })
   .passthrough();
 
 export const SiteInfoSchema = z
@@ -41,7 +46,10 @@ export const SiteInfoSchema = z
   .passthrough();
 export type SiteInfo = z.infer<typeof SiteInfoSchema>;
 
-export const CreatedCourseSchema = z.object({ id: z.number().int().positive(), shortname: z.string() });
+export const CreatedCourseSchema = z.object({
+  id: z.number().int().positive(),
+  shortname: z.string(),
+});
 export const CreateCoursesResponseSchema = z.array(CreatedCourseSchema).min(1);
 
 export const CourseSchema = z
@@ -69,14 +77,19 @@ export const SearchCoursesSchema = z
 
 export const DeleteCoursesSchema = z.object({ warnings: z.array(WarningSchema) });
 
-export const CreatedCategorySchema = z.array(z.object({ id: z.number().int(), name: z.string() })).min(1);
+export const CreatedCategorySchema = z
+  .array(z.object({ id: z.number().int(), name: z.string() }))
+  .min(1);
 
 export const CategorySchema = z
   .object({ id: z.number().int(), name: z.string(), parent: z.number().int() })
   .passthrough();
 export const CategoriesSchema = z.array(CategorySchema);
 
-export const CreatedUserSchema = z.object({ id: z.number().int().positive(), username: z.string() });
+export const CreatedUserSchema = z.object({
+  id: z.number().int().positive(),
+  username: z.string(),
+});
 export const CreateUsersResponseSchema = z.array(CreatedUserSchema).min(1);
 
 export const UserSchema = z
@@ -92,34 +105,58 @@ export const UserSchema = z
 export type MoodleUser = z.infer<typeof UserSchema>;
 export const UsersSchema = z.array(UserSchema);
 
-export const GetUsersSchema = z.object({ users: z.array(UserSchema), warnings: z.array(WarningSchema) });
+export const GetUsersSchema = z.object({
+  users: z.array(UserSchema),
+  warnings: z.array(WarningSchema),
+});
 
 export const EnrolledUserSchema = z
   .object({
     id: z.number().int(),
     username: z.string().optional(),
     fullname: z.string(),
-    roles: z.array(z.object({ roleid: z.number().int(), shortname: z.string() }).passthrough()).optional(),
+    roles: z
+      .array(z.object({ roleid: z.number().int(), shortname: z.string() }).passthrough())
+      .optional(),
   })
   .passthrough();
 export const EnrolledUsersSchema = z.array(EnrolledUserSchema);
 
 export const ModuleSchema = z
-  .object({ id: z.number().int(), name: z.string(), modname: z.string(), instance: z.number().int().optional() })
+  .object({
+    id: z.number().int(),
+    name: z.string(),
+    modname: z.string(),
+    instance: z.number().int().optional(),
+  })
   .passthrough();
 export const SectionSchema = z
-  .object({ id: z.number().int(), name: z.string(), section: z.number().int().optional(), modules: z.array(ModuleSchema) })
+  .object({
+    id: z.number().int(),
+    name: z.string(),
+    section: z.number().int().optional(),
+    modules: z.array(ModuleSchema),
+  })
   .passthrough();
 export const CourseContentsSchema = z.array(SectionSchema);
 export type CourseSection = z.infer<typeof SectionSchema>;
 
 export const AssignmentSchema = z
-  .object({ id: z.number().int(), cmid: z.number().int(), course: z.number().int(), name: z.string() })
+  .object({
+    id: z.number().int(),
+    cmid: z.number().int(),
+    course: z.number().int(),
+    name: z.string(),
+  })
   .passthrough();
 export const AssignmentsResponseSchema = z.object({
   courses: z.array(
     z
-      .object({ id: z.number().int(), fullname: z.string(), assignments: z.array(AssignmentSchema) })
+      .object({
+        id: z.number().int(),
+        fullname: z.string(),
+        assignments: z.array(AssignmentSchema),
+      })
       .passthrough(),
   ),
   warnings: z.array(WarningSchema),
@@ -128,7 +165,13 @@ export const AssignmentsResponseSchema = z.object({
 export const PagesResponseSchema = z.object({
   pages: z.array(
     z
-      .object({ id: z.number().int(), coursemodule: z.number().int(), course: z.number().int(), name: z.string(), content: z.string() })
+      .object({
+        id: z.number().int(),
+        coursemodule: z.number().int(),
+        course: z.number().int(),
+        name: z.string(),
+        content: z.string(),
+      })
       .passthrough(),
   ),
   warnings: z.array(WarningSchema),

@@ -19,7 +19,10 @@ function resolveRunId(): string {
 }
 
 function sanitise(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 20);
 }
 
 export const runId = resolveRunId();
