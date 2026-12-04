@@ -6,7 +6,7 @@ The original test:
 test('student submits assignment', async ({ page }) => {
   await page.goto('https://sandbox.moodledemo.net/login/index.php');
   await page.fill('#username', 'student');
-  await page.fill('#password', 'sandbox24');
+  await page.fill('#password', '********'); // real password in the original, masked here
   await page.click('#loginbtn');
   await page.waitForTimeout(5000);
   await page.click('text=My courses');
@@ -24,7 +24,7 @@ test('student submits assignment', async ({ page }) => {
 
 | #   | Line                                                                    | Problem                                                                                                                                                                                                       | Category                    |
 | --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| 1   | `page.fill('#password', 'sandbox24')`                                   | Password committed to source control. Anyone with repo access has it, and rotating it means a code change.                                                                                                    | Security                    |
+| 1   | `page.fill('#password', '…')`                                           | Password committed to source control. Anyone with repo access has it, and rotating it means a code change.                                                                                                    | Security                    |
 | 2   | `page.goto('https://sandbox.moodledemo.net/…')`                         | Hard-coded environment. Cannot run against a local Docker Moodle or staging without editing the test.                                                                                                         | Maintainability             |
 | 3   | `page.waitForTimeout(5000)`                                             | Hard wait. Too long locally (5 s wasted every run), too short on a slow CI runner or a busy sandbox: the main reason it "fails every time in CI".                                                             | Reliability                 |
 | 4   | `'.coursename >> nth=0'`                                                | Depends on data that does not exist: the sandbox is reset to an empty site every hour, so there may be no course at all. "Passed last week" = someone had created one.                                        | Test data                   |
