@@ -1,0 +1,150 @@
+{
+  "version": "1.0.0",
+  "course": "intro-software-testing",
+  "description": "Golden question / expected-fact pairs for the AI Study Assistant. Each fact is a list of acceptable phrasings; an answer passes when every fact matches at least one phrasing (see ai/eval/matching.js). Bump the version when items change.",
+  "items": [
+    {
+      "id": "G01",
+      "lessonId": "L01",
+      "question": "What is software testing?",
+      "expectedFacts": [["evaluating a system"], ["find defects", "finding defects"]]
+    },
+    {
+      "id": "G02",
+      "lessonId": "L01",
+      "question": "Can testing prove that software has no defects?",
+      "expectedFacts": [
+        ["cannot prove", "can't prove"],
+        ["presence of defects", "defects are present"]
+      ]
+    },
+    {
+      "id": "G03",
+      "lessonId": "L01",
+      "question": "Why is exhaustive testing not used?",
+      "expectedFacts": [["impossible"], ["risk"]]
+    },
+    {
+      "id": "G04",
+      "lessonId": "L01",
+      "question": "What is the difference between verification and validation?",
+      "expectedFacts": [["built the product right"], ["built the right product"]]
+    },
+    {
+      "id": "G05",
+      "lessonId": "L01",
+      "question": "What is the difference between a defect and a failure?",
+      "expectedFacts": [["flaw"], ["user observes", "observes"]]
+    },
+    {
+      "id": "G06",
+      "lessonId": "L02",
+      "question": "What do unit tests check?",
+      "expectedFacts": [["single function or class", "single function"], ["isolation"]]
+    },
+    {
+      "id": "G07",
+      "lessonId": "L02",
+      "question": "What does the test pyramid recommend?",
+      "expectedFacts": [
+        ["many unit tests"],
+        ["small number of end-to-end", "few end-to-end", "small number of end to end"]
+      ]
+    },
+    {
+      "id": "G08",
+      "lessonId": "L02",
+      "question": "Why are UI tests at the top of the test pyramid?",
+      "expectedFacts": [["slowest"], ["expensive to maintain", "most expensive"]]
+    },
+    {
+      "id": "G09",
+      "lessonId": "L02",
+      "question": "What do acceptance tests check?",
+      "expectedFacts": [["needs of the user", "user or customer"]]
+    },
+    {
+      "id": "G10",
+      "lessonId": "L03",
+      "question": "What is equivalence partitioning?",
+      "expectedFacts": [
+        ["groups", "partitions"],
+        ["one value from each group", "one value"]
+      ]
+    },
+    {
+      "id": "G11",
+      "lessonId": "L03",
+      "question": "What is boundary value analysis?",
+      "expectedFacts": [["edges", "boundaries"]]
+    },
+    {
+      "id": "G12",
+      "lessonId": "L03",
+      "question": "When are decision tables useful?",
+      "expectedFacts": [
+        ["business rules", "combine several conditions", "combinations of conditions"]
+      ]
+    },
+    {
+      "id": "G13",
+      "lessonId": "L03",
+      "question": "What does state transition testing model?",
+      "expectedFacts": [["states"], ["events"]]
+    },
+    {
+      "id": "G14",
+      "lessonId": "L04",
+      "question": "What is a flaky test?",
+      "expectedFacts": [["sometimes passes and sometimes fails"]]
+    },
+    {
+      "id": "G15",
+      "lessonId": "L04",
+      "question": "What are common causes of flaky tests?",
+      "expectedFacts": [["hard-coded waits", "hard coded waits"], ["shared test data"]]
+    },
+    {
+      "id": "G16",
+      "lessonId": "L04",
+      "question": "What should a reliable test do instead of a fixed sleep?",
+      "expectedFacts": [["waits for a condition"]]
+    },
+    {
+      "id": "G17",
+      "lessonId": "L04",
+      "question": "What is the Page Object Model?",
+      "expectedFacts": [["locators"], ["one class per page"]]
+    },
+    {
+      "id": "G18",
+      "lessonId": "L05",
+      "question": "What should a defect report include?",
+      "expectedFacts": [["steps to reproduce"], ["expected result"], ["actual result"]]
+    },
+    {
+      "id": "G19",
+      "lessonId": "L05",
+      "question": "What is the difference between severity and priority?",
+      "expectedFacts": [["impact"], ["how soon"]]
+    },
+    {
+      "id": "G20",
+      "lessonId": "L05",
+      "question": "What happens if the retest of a fixed defect fails?",
+      "expectedFacts": [["reopened"]]
+    },
+    {
+      "id": "G21",
+      "lessonId": "L06",
+      "question": "What is exploratory testing?",
+      "expectedFacts": [["simultaneous learning"]]
+    },
+    {
+      "id": "G22",
+      "lessonId": "L06",
+      "question": "How long is an exploratory testing session?",
+      "expectedFacts": [["60 and 120 minutes", "60 to 120"]]
+    }
+  ]
+}
