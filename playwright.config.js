@@ -77,7 +77,7 @@ export default defineConfig({
       use: { ...devices['Desktop Safari'] },
     },
     // 4. Moodle Web Services API - no browser needed, only the admin token.
-    { name: 'api', testDir: './tests/api', dependencies: ['provision'] },
+    { name: 'api', testDir: './tests/api', dependencies: ['auth-setup'] },
     // 5. AI Study Assistant - independent of Moodle; the evaluation report is built in teardown.
     {
       name: 'ai',
