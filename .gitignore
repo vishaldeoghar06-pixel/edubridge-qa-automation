@@ -1,0 +1,12 @@
+node_modules/
+.env
+.auth/
+test-results/
+playwright-report/
+blob-report/
+allure-results/
+allure-report/
+reports/
+newman/
+*.log
+.DS_Store
