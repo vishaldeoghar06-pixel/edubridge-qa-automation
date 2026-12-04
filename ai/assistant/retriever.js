@@ -10,6 +10,7 @@ const STOPWORDS = new Set(
   can could should would will shall may might must i me my you your we our they their he she his her
   them not no yes than then so such about into over under between also only very more most less
   give tell show explain describe mean means meaning please some any each one two example
+  difference differences between compare versus vs
   ok okay let us lets`.split(/\s+/),
 );
 
@@ -26,6 +27,16 @@ const DOMAIN_GENERIC = new Set([
   'used',
   'good',
 ]);
+
+/**
+ * BUG-003: tiny query-side synonym map for words students use that the lessons do not
+ * ("how long" vs "time-boxed ... minutes"). Expanded terms count for scoring and coverage.
+ */
+const QUERY_SYNONYMS = {
+  long: ['minute', 'time-box', 'duration'],
+  duration: ['minute', 'time-box'],
+  cost: ['cheaper', 'expensive'],
+};
 
 export function stem(word) {
   return word
@@ -45,8 +56,15 @@ export function tokenize(text) {
 const GENERIC_STEMS = new Set([...DOMAIN_GENERIC].map(stem));
 
 /**
- * @typedef {{ lessonId: string, lessonTitle: string, text: string, score: number, coverage: number }} Hit
+ * @typedef {{ lessonId: string, lessonTitle: string, text: string, score: number, coverage: number, matchedTerms: string[], definesTerms: string[] }} Hit
  */
+/** Text before the main verb of a definition-style sentence; empty for conditionals. */
+function subjectOf(sentence) {
+  if (/^(if|when|for example|because)\b/i.test(sentence)) return '';
+  const match = /^([^;]{0,40}?)\s(is|are|describes|asks|checks|tests)\s/i.exec(sentence);
+  return match ? match[1] : '';
+}
+
 export class Retriever {
   /** @param {import('./lessons.js').Lesson[]} lessons */
   constructor(lessons) {
@@ -75,8 +93,10 @@ export class Retriever {
    * @returns {Hit[]}
    */
   search(query, { limit = 3, boost } = {}) {
-    const qTerms = [...new Set(tokenize(query))];
-    const specific = qTerms.filter((t) => !GENERIC_STEMS.has(t));
+    const asked = [...new Set(tokenize(query))];
+    const expansions = asked.flatMap((t) => (QUERY_SYNONYMS[t] ?? []).map(stem));
+    const qTerms = [...new Set([...asked, ...expansions])];
+    const specific = asked.filter((t) => !GENERIC_STEMS.has(t));
     const k1 = 1.4;
     const b = 0.75;
     return this.docs
@@ -90,14 +110,23 @@ export class Retriever {
             (tf + k1 * (1 - b + (b * doc.terms.length) / this.avgLen));
         }
         if (boost && boost.test(doc.text)) score *= 1.5;
-        const matched = specific.filter((t) => doc.terms.includes(t)).length;
-        const coverage = specific.length ? matched / specific.length : 0;
+        const hasTerm = (t) =>
+          doc.terms.includes(t) ||
+          (QUERY_SYNONYMS[t] ?? []).some((x) => doc.terms.includes(stem(x)));
+        // BUG-002: a question made only of generic words must match all of them instead.
+        const basis = specific.length ? specific : asked;
+        const matchedTerms = basis.filter(hasTerm);
+        const coverage = basis.length ? matchedTerms.length / basis.length : 0;
         return {
           lessonId: doc.lessonId,
           lessonTitle: doc.lessonTitle,
           text: doc.text,
           score,
           coverage,
+          matchedTerms,
+          // Terms in the sentence's subject ("A defect, also called a bug, is ...") - the
+          // sentence *defines* them, rather than just mentioning them.
+          definesTerms: matchedTerms.filter((t) => tokenize(subjectOf(doc.text))[0] === t),
         };
       })
       .filter((hit) => hit.score > 0)

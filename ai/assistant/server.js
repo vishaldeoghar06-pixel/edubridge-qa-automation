@@ -30,7 +30,10 @@ export function createApp(assistant = defaultAssistant()) {
       return;
     }
     try {
-      res.json(await assistant.ask(parsed.data));
+      const request = /** @type {{ question: string, courseId: string, sessionId?: string }} */ (
+        parsed.data
+      );
+      res.json(await assistant.ask(request));
     } catch (error) {
       if (error instanceof UnknownCourseError) {
         res.status(404).json({ error: error.message });

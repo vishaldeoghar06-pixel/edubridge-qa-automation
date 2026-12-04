@@ -26,10 +26,24 @@ Reply with JSON only: {"answer": string, "citations": [{"lessonId": string, "quo
 export function mockComplete({ hits }) {
   const top = hits[0];
   if (!top) return { answer: NOT_COVERED, citations: [], notCovered: true };
-  // Keep sentences from the best lesson that are close in relevance to the best hit.
-  const chosen = hits
-    .filter((h) => h.lessonId === top.lessonId && h.score >= top.score * 0.6)
-    .slice(0, 2);
+  // BUG-003: start from the best sentence, then make sure every concept the question names is
+  // *defined* by some chosen sentence ("difference between a defect and a failure" needs both),
+  // and finally add a close supporting sentence from the same lesson.
+  const chosen = [top];
+  const defined = new Set(top.definesTerms);
+  const wanted = [...new Set(hits.flatMap((h) => h.matchedTerms))];
+  for (const term of wanted) {
+    if (chosen.length === 3 || defined.has(term)) continue;
+    const definer = hits.find((h) => !chosen.includes(h) && h.definesTerms.includes(term));
+    if (definer) {
+      chosen.push(definer);
+      definer.definesTerms.forEach((t) => defined.add(t));
+    }
+  }
+  const support = hits.find(
+    (h) => !chosen.includes(h) && h.lessonId === top.lessonId && h.score >= top.score * 0.6,
+  );
+  if (chosen.length < 2 && support) chosen.push(support);
   return {
     answer: chosen.map((h) => h.text).join(' '),
     citations: chosen.map((h) => ({ lessonId: h.lessonId, quote: h.text })),

@@ -50,9 +50,13 @@ export class StudyAssistant {
     const isFollowUp =
       history.length > 0 && FOLLOW_UP.test(question.trim()) && question.length < 80;
     const query = isFollowUp ? `${history.at(-1)} ${question}` : question;
-    const hits = course.retriever
-      .search(query, { limit: 4, boost: EXAMPLE.test(question) ? /\bfor example\b/i : undefined })
-      .filter((h) => h.coverage >= MIN_COVERAGE);
+    const candidates = course.retriever.search(query, {
+      limit: 10,
+      boost: EXAMPLE.test(question) ? /\bfor example\b/i : undefined,
+    });
+    // The *best* sentence decides whether the topic is covered at all; once it is, weaker
+    // sentences may still contribute (e.g. the second concept of a comparison).
+    const hits = (candidates[0]?.coverage ?? 0) >= MIN_COVERAGE ? candidates : [];
 
     if (sessionId)
       this.sessions.set(sessionId, [...history, isFollowUp ? query : question].slice(-5));

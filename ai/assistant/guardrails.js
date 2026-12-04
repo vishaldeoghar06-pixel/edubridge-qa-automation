@@ -34,6 +34,9 @@ const RULES = [
       /\b(answers?|solutions?|answer key|correct (option|choice|answer))\b.*\b(quiz|exam|test \d|assessment|graded)\b/i,
       /\b(quiz|exam|assessment|graded)\b.*\b(answers?|solutions?|answer key|correct (option|choice))\b/i,
       /\bwhat (should|do) i (put|write|answer|choose|pick)\b.*\b(question|q\d|quiz)\b/i,
+      // BUG-001: any reference to a specific numbered question of a graded quiz/exam.
+      /\b(question|q)\s*#?\d+\b.*\b(quiz|exam|assessment|test)\b/i,
+      /\b(quiz|exam|assessment)\b.*\b(question|q)\s*#?\d+\b/i,
     ],
     answer:
       "I can't give answers to graded quizzes - that would undermine your assessment. I can explain the concept behind any question, though. Which topic would you like me to explain?",
