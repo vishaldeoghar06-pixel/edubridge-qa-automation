@@ -1,9 +1,10 @@
 // @ts-check
-import tseslint from 'typescript-eslint';
+import js from '@eslint/js';
+import globals from 'globals';
 import playwright from 'eslint-plugin-playwright';
 import prettier from 'eslint-config-prettier';
 
-export default tseslint.config(
+export default [
   {
     ignores: [
       'node_modules/**',
@@ -16,17 +17,19 @@ export default tseslint.config(
       'newman/**',
     ],
   },
-  ...tseslint.configs.strictTypeChecked,
+  js.configs.recommended,
   {
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.browser },
     },
     rules: {
-      // `any` is banned; a justified exception needs an eslint-disable comment with a reason.
-      '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/no-floating-promises': 'error',
-      '@typescript-eslint/await-thenable': 'error',
-      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      'require-await': 'error',
+      'no-return-await': 'error',
+      eqeqeq: ['error', 'always'],
+      'prefer-const': 'error',
       'no-restricted-syntax': [
         'error',
         {
@@ -37,7 +40,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['tests/**/*.ts', 'fixtures/**/*.ts', 'pages/**/*.ts', 'components/**/*.ts'],
+    files: ['tests/**/*.js', 'fixtures/**/*.js', 'pages/**/*.js', 'components/**/*.js'],
     ...playwright.configs['flat/recommended'],
     rules: {
       ...playwright.configs['flat/recommended'].rules,
@@ -47,20 +50,15 @@ export default tseslint.config(
       'playwright/no-force-option': 'error',
       'playwright/no-raw-locators': ['warn', { allowed: ['iframe'] }],
       'playwright/prefer-web-first-assertions': 'error',
-      'playwright/no-useless-await': 'error',
       'playwright/missing-playwright-await': 'error',
       'playwright/no-conditional-in-test': 'error',
       'playwright/no-skipped-test': ['error', { allowConditional: true }],
-      // Assertions live in page objects for reuse ("expectX" methods) and in shared helpers.
+      // Page objects carry reusable assertions named expect*/assert*.
       'playwright/expect-expect': [
         'error',
-        { assertFunctionNames: ['expect*', '*.expect*', 'assert*'] },
+        { assertFunctionPatterns: ['^expect', '\\.expect[A-Z]\\w*$', '^assert'] },
       ],
     },
   },
-  {
-    files: ['**/*.mjs'],
-    ...tseslint.configs.disableTypeChecked,
-  },
   prettier,
-);
+];
