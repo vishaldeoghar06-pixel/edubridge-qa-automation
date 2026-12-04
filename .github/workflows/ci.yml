@@ -1,0 +1,215 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # 02:07 UTC: just after the sandbox's hourly reset, so a ~30 min run finishes well before 03:00.
+  schedule:
+    - cron: '7 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  MOODLE_BASE_URL: ${{ vars.MOODLE_BASE_URL || 'https://sandbox.moodledemo.net' }}
+  MOODLE_ADMIN_PASSWORD: ${{ secrets.MOODLE_ADMIN_PASSWORD }}
+  MOODLE_TEACHER_PASSWORD: ${{ secrets.MOODLE_TEACHER_PASSWORD }}
+  MOODLE_STUDENT_PASSWORD: ${{ secrets.MOODLE_STUDENT_PASSWORD }}
+  MOODLE_GENERATED_USER_PASSWORD: ${{ secrets.MOODLE_GENERATED_USER_PASSWORD }}
+  CI: 'true'
+
+jobs:
+  quality:
+    name: Lint, format, type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+
+  provision-newman:
+    name: Provision Moodle + Newman
+    needs: quality
+    runs-on: ubuntu-latest
+    # Official Playwright image, pinned to the @playwright/test version in package.json.
+    container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
+    env:
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-prov
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      # Idempotent: on an already-provisioned site this only logs in and fetches the token.
+      # Done once here so the parallel shards below never race to create the service.
+      - run: npx playwright test --project=provision --reporter=list
+      - name: Mask the admin token in logs
+        run: |
+          TOKEN=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.auth/provision.json','utf8')).adminToken)")
+          echo "::add-mask::$TOKEN"
+      - run: npm run newman
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: newman-report
+          path: newman/
+          retention-days: 14
+
+  ui:
+    name: UI shard ${{ matrix.shard }}/3
+    needs: provision-newman
+    runs-on: ubuntu-latest
+    # Official Playwright image, pinned to the @playwright/test version in package.json.
+    container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      # One run id per shard: shards run at the same time and each one's final cleanup check
+      # must only look at its own data.
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}
+      WORKERS: 2
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      # Nightly also covers WebKit (bonus); PRs run Chromium + Firefox.
+      - name: Run UI tests
+        run: >
+          npx playwright test --project=chromium --project=firefox
+          ${{ github.event_name == 'schedule' && '--project=webkit' || '' }}
+          --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-report-ui-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: allure-results-ui-${{ matrix.shard }}
+          path: allure-results/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: traces-screenshots-videos-ui-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 14
+
+  api:
+    name: API tests
+    needs: provision-newman
+    runs-on: ubuntu-latest
+    # Official Playwright image, pinned to the @playwright/test version in package.json.
+    container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
+    env:
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-api
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright test --project=api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-report-api
+          path: blob-report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: allure-results-api
+          path: allure-results/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: traces-api
+          path: test-results/
+          retention-days: 14
+
+  ai:
+    name: AI suite (${{ github.event_name == 'schedule' && 'live' || 'mock' }})
+    needs: quality
+    runs-on: ubuntu-latest
+    # Official Playwright image, pinned to the @playwright/test version in package.json.
+    container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
+    env:
+      # Mock on every PR/push (no key, deterministic); live only on the nightly schedule.
+      AI_MODE: ${{ github.event_name == 'schedule' && 'live' || 'mock' }}
+      AI_LATENCY_BUDGET_MS: ${{ github.event_name == 'schedule' && '15000' || '3000' }}
+      LLM_API_KEY: ${{ github.event_name == 'schedule' && secrets.LLM_API_KEY || '' }}
+      LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'openai' }}
+      LLM_MODEL: ${{ vars.LLM_MODEL || 'gpt-4o-mini' }}
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx playwright test --project=ai
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-evaluation-report
+          path: reports/ai-eval/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-report-ai
+          path: blob-report/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: allure-results-ai
+          path: allure-results/
+          retention-days: 7
+
+  report:
+    name: Merge reports
+    if: always()
+    needs: [ui, api, ai]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+      - name: Merge blob reports into one HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+      - uses: actions/download-artifact@v4
+        with:
+          path: allure-results
+          pattern: allure-results-*
+          merge-multiple: true
+      - run: npx allure generate allure-results --clean -o allure-report
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: playwright-report/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: allure-report/
+          retention-days: 30

@@ -5,7 +5,7 @@
  * (lib/db/install.xml), while the course settings *form* limits input to 254 characters.
  * core_course_create_courses does no length validation of its own, so the API limit is the
  * column size. The suite tests both sides of the API limit; the form/API mismatch is tracked
- * in bugs/BUG-003.
+ * in README "Known issues" (to confirm on the first live run).
  */
 export const COURSE_FULLNAME_API_MAX = 1333;
 export const COURSE_FULLNAME_FORM_MAX = 254;
