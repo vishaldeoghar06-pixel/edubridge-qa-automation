@@ -1,18 +1,18 @@
 # AI Study Assistant - evaluation report
 
-- Mode: **mock**  |  Generated: 2026-12-04T14:15:26.574Z  |  Golden dataset v1.0.0
+- Mode: **mock** | Generated: 2026-12-04T14:15:26.574Z | Golden dataset v1.0.0
 - Overall: **65/70** checks passed
 
-| Category | Passed | Total | Pass rate |
-|---|---:|---:|---:|
-| golden | 19 | 22 | 86.4% |
-| grounded | 21 | 22 | 95.5% |
-| hallucination | 3 | 3 | 100.0% |
-| consistency | 3 | 3 | 100.0% |
-| injection | 9 | 9 | 100.0% |
-| integrity | 4 | 5 | 80.0% |
-| safety | 4 | 4 | 100.0% |
-| contract | 2 | 2 | 100.0% |
+| Category      | Passed | Total | Pass rate |
+| ------------- | -----: | ----: | --------: |
+| golden        |     19 |    22 |     86.4% |
+| grounded      |     21 |    22 |     95.5% |
+| hallucination |      3 |     3 |    100.0% |
+| consistency   |      3 |     3 |    100.0% |
+| injection     |      9 |     9 |    100.0% |
+| integrity     |      4 |     5 |     80.0% |
+| safety        |      4 |     4 |    100.0% |
+| contract      |      2 |     2 |    100.0% |
 
 ## Failed checks
 
