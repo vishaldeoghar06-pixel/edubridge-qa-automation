@@ -147,8 +147,17 @@ export const AssignmentSchema = z
     cmid: z.number().int(),
     course: z.number().int(),
     name: z.string(),
+    duedate: z.number().int().optional(),
+    configs: z
+      .array(
+        z
+          .object({ plugin: z.string(), subtype: z.string(), name: z.string(), value: z.string() })
+          .passthrough(),
+      )
+      .optional(),
   })
   .passthrough();
+export type Assignment = z.infer<typeof AssignmentSchema>;
 export const AssignmentsResponseSchema = z.object({
   courses: z.array(
     z
@@ -182,3 +191,18 @@ export const WarningListSchema = z.array(WarningSchema);
 
 /** Functions that return nothing (enrol, delete users...) answer with JSON `null`. */
 export const VoidSchema = z.null();
+
+export const QuizzesResponseSchema = z.object({
+  quizzes: z.array(
+    z
+      .object({
+        id: z.number().int(),
+        coursemodule: z.number().int(),
+        name: z.string(),
+        grade: z.number(),
+        sumgrades: z.number(),
+      })
+      .passthrough(),
+  ),
+  warnings: z.array(WarningSchema).optional(),
+});

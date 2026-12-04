@@ -53,5 +53,8 @@
   "private": true,
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "playwright-core": "1.63.0"
   }
 }

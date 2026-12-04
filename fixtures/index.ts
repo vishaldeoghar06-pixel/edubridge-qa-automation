@@ -1,9 +1,16 @@
-import { test as base, expect, type Browser, type APIRequestContext } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+} from '@playwright/test';
 import { MoodleClient } from '../api/moodle-client';
 import { MoodleApi } from '../api/moodle-api';
 import { MoodleInvalidTokenError } from '../api/errors';
 import type { MoodleUser } from '../api/schemas/moodle';
 import { App } from '../pages/app';
+import { registerOverlayHandlers } from '../components/overlays';
 import { TestDataFactory } from '../data/factory';
 import { ActivitySeeder } from '../data/activity-seeder';
 import { credentialsFor, env, type Role } from '../utils/env';
@@ -34,9 +41,14 @@ interface TestFixtures {
   newAnonymousApp: () => Promise<App>;
 }
 
+async function appFor(page: Page): Promise<App> {
+  await registerOverlayHandlers(page);
+  return new App(page);
+}
+
 async function roleApp(browser: Browser, baseURL: string | undefined, role: Role) {
   const context = await browser.newContext({ storageState: storageStatePath(role), baseURL });
-  return { context, app: new App(await context.newPage()) };
+  return { context, app: await appFor(await context.newPage()) };
 }
 
 function adminApiOn(request: APIRequestContext): MoodleApi {
@@ -112,7 +124,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   },
 
   app: async ({ page }, use) => {
-    await use(new App(page));
+    await use(await appFor(page));
   },
 
   asAdmin: async ({ browser, baseURL }, use) => {
@@ -145,7 +157,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         storageState: { cookies: [], origins: [] },
       });
       contexts.push(context);
-      return new App(await context.newPage());
+      return appFor(await context.newPage());
     });
     await Promise.all(contexts.map((c) => c.close()));
   },

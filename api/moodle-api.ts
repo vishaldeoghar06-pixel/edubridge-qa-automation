@@ -11,6 +11,7 @@ import {
   EnrolledUsersSchema,
   GetUsersSchema,
   PagesResponseSchema,
+  QuizzesResponseSchema,
   SearchCoursesSchema,
   SiteInfoSchema,
   UsersSchema,
@@ -194,6 +195,14 @@ export class MoodleApi {
       'mod_page_get_pages_by_courses',
       { courseids: courseIds },
       PagesResponseSchema,
+    );
+  }
+
+  quizzes(courseIds: number[]) {
+    return this.client.call(
+      'mod_quiz_get_quizzes_by_courses',
+      { courseids: courseIds },
+      QuizzesResponseSchema,
     );
   }
 

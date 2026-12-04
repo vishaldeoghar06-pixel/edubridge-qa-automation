@@ -1,0 +1,6 @@
+{
+  "$comment": "Known accessibility violations accepted for now. Key = page id, value = axe rule ids. Each entry should reference a bug in /bugs. Regenerate with A11Y_UPDATE_BASELINE=1 npm run test:a11y, then review the diff before committing.",
+  "login": [],
+  "course": [],
+  "assignment-submission": []
+}

@@ -2,7 +2,6 @@ import { expect, type Locator } from '@playwright/test';
 import { BasePage } from './base-page';
 import { RichTextEditor } from '../components/rich-text-editor';
 import type { QuizQuestion, QuizQuestionMultichoice, QuizQuestionTrueFalse } from '../data/types';
-import { literal } from '../utils/text';
 
 /** /mod/quiz/edit.php - the teacher's "Questions" page. */
 export class QuizEditPage extends BasePage {
@@ -82,15 +81,14 @@ export class QuizAttemptPage extends BasePage {
       await startDialog.getByRole('button', { name: 'Start attempt' }).click();
   }
 
-  /** Picks an answer by its visible label in the given question, e.g. ("Question 2", /Unit tests/). */
-  async answer(questionHeading: string, option: string): Promise<void> {
-    const question = this.page
-      .getByRole('group', { name: new RegExp(questionHeading) })
-      .or(this.page.getByRole('region', { name: new RegExp(questionHeading) }));
-    await question
-      .first()
-      .getByRole('radio', { name: literal(option) })
-      .check();
+  /**
+   * Picks an answer on the current attempt page by its visible label. The quiz uses Moodle's
+   * default layout of one question per page, so the label is unique on the page.
+   */
+  async answer(option: string | RegExp): Promise<void> {
+    const radio = this.page.getByRole('radio', { name: option });
+    await radio.check();
+    await expect(radio).toBeChecked();
   }
 
   async nextPage(): Promise<void> {
