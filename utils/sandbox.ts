@@ -47,7 +47,9 @@ export function readProvisionState(): ProvisionState | undefined {
     };
   }
   if (!fs.existsSync(PROVISION_FILE)) return undefined;
-  const parsed = ProvisionStateSchema.safeParse(JSON.parse(fs.readFileSync(PROVISION_FILE, 'utf8')));
+  const parsed = ProvisionStateSchema.safeParse(
+    JSON.parse(fs.readFileSync(PROVISION_FILE, 'utf8')),
+  );
   if (!parsed.success || parsed.data.baseUrl !== env.MOODLE_BASE_URL) return undefined;
   return parsed.data;
 }
