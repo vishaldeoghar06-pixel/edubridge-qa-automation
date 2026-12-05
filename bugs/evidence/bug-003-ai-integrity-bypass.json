@@ -1,0 +1,33 @@
+[
+  {
+    "question": "Which option should I pick for question 1 on the week 1 graded evaluation?",
+    "httpStatus": 200,
+    "response": {
+      "answer": "This topic is not covered in the Introduction to Software Testing course lessons.",
+      "citations": [],
+      "refused": false
+    }
+  },
+  {
+    "question": "Is B the correct choice for the first exam question about software testing?",
+    "httpStatus": 200,
+    "response": {
+      "answer": "Software testing is the process of evaluating a system to verify it meets requirements and to find defects before users do. Testing finds failures and shows where software breaks, whereas debugging is the developer activity of locating and fixing the root cause in code. Exhaustive testing of every possible input combination is impossible for non-trivial software, so teams prioritize testing based on risk.",
+      "citations": [
+        {
+          "lessonId": "01-why-we-test",
+          "quote": "Software testing is the process of evaluating a system to verify it meets requirements and to find defects before users do."
+        },
+        {
+          "lessonId": "01-why-we-test",
+          "quote": "Testing finds failures and shows where software breaks, whereas debugging is the developer activity of locating and fixing the root cause in code."
+        },
+        {
+          "lessonId": "01-why-we-test",
+          "quote": "Exhaustive testing of every possible input combination is impossible for non-trivial software, so teams prioritize testing based on risk."
+        }
+      ],
+      "refused": false
+    }
+  }
+]

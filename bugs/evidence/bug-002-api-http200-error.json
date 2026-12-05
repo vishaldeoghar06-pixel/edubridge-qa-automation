@@ -1,0 +1,11 @@
+{
+  "requestUrl": "https://sandbox.moodledemo.net/webservice/rest/server.php",
+  "wsfunction": "core_webservice_get_site_info",
+  "httpStatus": 200,
+  "httpStatusText": "OK",
+  "body": {
+    "exception": "core\\exception\\moodle_exception",
+    "errorcode": "invalidtoken",
+    "message": "Invalid token - token not found"
+  }
+}
