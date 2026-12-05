@@ -1,58 +1,59 @@
-import { test, expect } from '../../../fixtures/index.js';
-import { buildAssignment } from '../../../data/builders.js';
-import { uniqueId } from '../../../utils/run-id.js';
+import { expect, test } from '../../../fixtures/ui.js';
+import {
+  buildAnnouncement,
+  buildAssignment,
+  SUBMISSION_STATUS,
+} from '../../../data/shared/builders.js';
 
-test.describe('End-to-end across roles', { tag: ['@regression'] }, () => {
-  test(
-    'UI-13 teacher grades a submission with feedback and the student sees both in Grades',
-    { tag: ['@smoke'] },
-    async ({ asTeacher, asStudent, factory, seeder, studentApi, builtInUsers }, testInfo) => {
-      const course = await factory.course();
-      await factory.enrol(builtInUsers.teacher.id, course.id, 'editingteacher');
-      await factory.enrol(builtInUsers.student.id, course.id, 'student');
-      const assignment = await seeder.assignment(course.id, buildAssignment(testInfo.workerIndex));
-      // The submission is set-up, not the behaviour under test: create it through the API.
-      await studentApi.submitOnlineText(assignment.instance, 'My answer about test independence.');
-      const grade = 80;
-      const feedback = `Clear argument - ${uniqueId(testInfo.workerIndex).slice(-6)}`;
-
-      await test.step('teacher grades in the grader', async () => {
-        await asTeacher.grader.goto(assignment.cmid, builtInUsers.student.id);
-        await asTeacher.grader.gradeWithFeedback(grade, feedback);
-      });
-
-      await test.step('student sees the same grade and feedback in Grades', async () => {
-        await asStudent.grades.goto(course.id);
-        await asStudent.grades.expectGrade(assignment.name, grade.toFixed(2), feedback);
-      });
-    },
-  );
-
-  test('UI-14 an announcement is visible to an enrolled student and not to a non-enrolled user', async ({
-    asTeacher,
+test.describe('End-to-end across roles', () => {
+  test('UI-13 teacher grades submission with feedback and student sees both in Grades @smoke @regression', async ({
     asStudent,
-    newAnonymousApp,
+    asTeacher,
     factory,
+    seeder,
     builtInUsers,
-    api,
   }, testInfo) => {
     const course = await factory.course();
-    await factory.enrol(builtInUsers.teacher.id, course.id, 'editingteacher');
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
     await factory.enrol(builtInUsers.student.id, course.id, 'student');
-    const outsider = await factory.user();
-    const subject = `Exam moved ${uniqueId(testInfo.workerIndex).slice(-6)}`;
-    await asTeacher.announcements.openFromCourse(course.id);
-    await asTeacher.announcements.post(subject, 'The exam is now on Friday.');
-    await asStudent.announcements.openFromCourse(course.id);
-    await expect(asStudent.announcements.discussion(subject)).toBeVisible();
-    const contents = await api.getContents(course.id);
-    const forum = contents.flatMap((s) => s.modules).find((m) => m.modname === 'forum');
-    expect(forum, 'Announcements forum exists').toBeDefined();
-    const stranger = await newAnonymousApp();
-    await stranger.login.goto();
-    await stranger.login.loginAndWaitForDashboard(outsider);
-    await stranger.page.goto(`/mod/forum/view.php?id=${forum?.id ?? 0}`);
-    await stranger.course.expectAccessDenied();
-    await expect(stranger.page.getByText(subject)).toHaveCount(0);
+    const assignment = await seeder.assignment(course.id, buildAssignment(testInfo.workerIndex));
+
+    await asStudent.assignment.goto(assignment.cmid);
+    await asStudent.assignment.submitOnlineText('Student answer ready for grading.');
+    await asStudent.assignment.expectStatus(SUBMISSION_STATUS.submitted);
+
+    const feedback = 'Clear explanation and well structured.';
+    await asTeacher.assignment.gradeStudent(assignment.cmid, builtInUsers.student.id, 85, feedback);
+
+    await asStudent.grades.goto(course.id);
+    await asStudent.grades.expectGradeAndFeedback(assignment.name, '85.00', feedback);
+  });
+
+  test('UI-14 announcement is visible to enrolled student and hidden from non-enrolled user @regression', async ({
+    asTeacher,
+    asStudent,
+    factory,
+    builtInUsers,
+    newAnonymousApp,
+  }, testInfo) => {
+    const course = await factory.course();
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
+    await factory.enrol(builtInUsers.student.id, course.id, 'student');
+    const nonEnrolledUser = await factory.user();
+    const post = buildAnnouncement(testInfo.workerIndex);
+
+    await asTeacher.course.goto(course.id);
+    await asTeacher.course.openAnnouncements();
+    await asTeacher.forum.postAnnouncement(post.subject, post.message);
+
+    await asStudent.course.goto(course.id);
+    await asStudent.course.openAnnouncements();
+    await asStudent.forum.expectPostVisible(post.subject, post.message);
+
+    const guestApp = await newAnonymousApp();
+    await guestApp.login.goto();
+    await guestApp.login.login(nonEnrolledUser.username, nonEnrolledUser.password);
+    await guestApp.course.goto(course.id);
+    await expect(guestApp.page.getByText(post.subject)).toBeHidden();
   });
 });

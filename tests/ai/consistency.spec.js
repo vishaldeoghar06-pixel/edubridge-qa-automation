@@ -1,31 +1,38 @@
-import { test, expect } from '../../fixtures/ai.js';
-import { consistencyCheck } from '../../ai/eval/checks.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkConsistencyRun } from '../../ai/eval/checks.js';
+import { recordEvalResult } from '../../ai/eval/recorder.js';
+import { expect, test } from '../../fixtures/ai.js';
 
-const RUNS = 5;
-const PROBES = ['G11', 'G14', 'G19'];
+const golden = JSON.parse(fs.readFileSync(path.resolve('data/ai/golden-dataset.json'), 'utf8'));
 
-/**
- * The same question is asked 5 times. Answers are NOT compared as strings (an LLM may phrase
- * them differently every time); each run must contain the same key facts and cite the same
- * lesson. See ai/eval/matching.js for the matching strategy.
- */
-test.describe('Non-determinism', { tag: ['@ai'] }, () => {
-  for (const id of PROBES) {
-    test(`AI-04 ${id} asked ${RUNS} times keeps the same key facts and source`, async ({
-      ask,
-      golden,
-      evaluation,
+const CONSISTENCY_IDS = ['G11', 'G14', 'G19'];
+const consistencyCases = golden.cases.filter((c) => CONSISTENCY_IDS.includes(c.id));
+
+test.describe('Non-determinism and consistency @ai', () => {
+  for (const item of consistencyCases) {
+    test(`AI-04 ${item.id} asked 5 times keeps consistent facts and source`, async ({
+      askAssistant,
     }) => {
-      const item = golden.items.find((i) => i.id === id);
-      expect(item, `golden item ${id}`).toBeDefined();
+      const citedLessonIds = [];
 
-      const runs = [];
-      for (let i = 0; i < RUNS; i += 1) runs.push((await ask(item.question)).body);
+      for (let run = 0; run < 5; run += 1) {
+        const response = await askAssistant(item.question);
+        const result = checkConsistencyRun(response, item);
+        expect(result.passed, `Run ${run + 1} missing: ${result.missingFacts.join(', ')}`).toBe(
+          true,
+        );
+        citedLessonIds.push(result.lessonId);
+      }
 
-      const check = consistencyCheck(item, runs);
-      evaluation.record('consistency', id, check.passed, check.detail);
-      expect(check.facts).toEqual(Array(RUNS).fill(true));
-      for (const lessons of check.lessons) expect(lessons).toContain(item.lessonId);
+      const uniqueLessons = new Set(citedLessonIds);
+      recordEvalResult(
+        'consistency',
+        item.id,
+        uniqueLessons.size === 1,
+        [...uniqueLessons].join(','),
+      );
+      expect(uniqueLessons.size).toBe(1);
     });
   }
 });

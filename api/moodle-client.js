@@ -1,98 +1,115 @@
-import { z } from 'zod';
 import {
   MoodleHttpError,
-  MoodleInvalidTokenError,
   MoodleSchemaError,
   MoodleTokenRequestError,
   toMoodleError,
 } from './errors.js';
-import { flattenParams } from './params.js';
-import { MoodleExceptionSchema, TokenErrorSchema, TokenSuccessSchema } from './schemas/moodle.js';
-import { SandboxResetError } from '../utils/sandbox.js';
-
-/** Any zod schema whose parsed output is T (input type is irrelevant to callers). */
+import { TokenResponseSchema } from './schemas.js';
 
 /**
- * Generic, typed client for Moodle Web Services built on Playwright's APIRequestContext.
- *
- *   const site = await moodle.call('core_webservice_get_site_info', {}, SiteInfoSchema);
- *
- * - every response is validated with a zod schema, so the return type is real, not a cast;
- * - HTTP-200 error bodies are converted into typed errors (see ./errors.ts);
- * - an "invalidtoken" after the same token has already worked is reported as a sandbox reset.
+ * Flatten nested JS objects/arrays into Moodle's form-encoded key format.
+ * Example: { courses: [{ fullname: 'QA' }] } -> { 'courses[0][fullname]': 'QA' }
+ */
+function flattenParams(value, prefix = '', out = {}) {
+  if (value === undefined || value === null) {
+    return out;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      flattenParams(item, `${prefix}[${index}]`, out);
+    });
+    return out;
+  }
+  if (typeof value === 'object') {
+    for (const [key, val] of Object.entries(value)) {
+      const nextKey = prefix ? `${prefix}[${key}]` : key;
+      flattenParams(val, nextKey, out);
+    }
+    return out;
+  }
+  out[prefix] = String(value);
+  return out;
+}
+
+/**
+ * Generic Moodle Web Services REST client built on Playwright's APIRequestContext.
+ * Automatically turns HTTP-200 Moodle error bodies into typed errors and validates responses with Zod.
  */
 export class MoodleClient {
-  tokenProvenValid = false;
   constructor(request, baseUrl, token) {
     this.request = request;
-    this.baseUrl = baseUrl;
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.token = token;
   }
 
-  async call(wsfunction, params, schema) {
-    const response = await this.request.post(`${this.baseUrl}/webservice/rest/server.php`, {
-      form: {
-        wstoken: this.token,
-        wsfunction,
-        moodlewsrestformat: 'json',
-        ...flattenParams(params),
-      },
+  /** Call a Moodle web service function and validate the JSON response if a schema is passed. */
+  async call(wsfunction, params = {}, schema = null) {
+    const url = `${this.baseUrl}/webservice/rest/server.php`;
+    const form = flattenParams({
+      wstoken: this.token,
+      wsfunction,
+      moodlewsrestformat: 'json',
+      ...params,
     });
-    const body = await readJson(response);
-    const failure = MoodleExceptionSchema.safeParse(body);
-    if (failure.success) {
-      const error = toMoodleError(wsfunction, failure.data);
-      if (error instanceof MoodleInvalidTokenError && this.tokenProvenValid) {
-        throw new SandboxResetError(
-          `a token that worked earlier in this run is now rejected by ${wsfunction}`,
-        );
+
+    const response = await this.request.post(url, { form });
+    const rawBody = await response.text();
+
+    if (!response.ok()) {
+      throw new MoodleHttpError(response.status(), url, rawBody);
+    }
+
+    const data = rawBody ? JSON.parse(rawBody) : null;
+
+    // Moodle returns HTTP 200 with { exception, errorcode, message } when an API call fails.
+    if (
+      data &&
+      typeof data === 'object' &&
+      !Array.isArray(data) &&
+      (data.exception || data.errorcode)
+    ) {
+      throw toMoodleError(wsfunction, data);
+    }
+
+    if (schema) {
+      const parsed = schema.safeParse(data);
+      if (!parsed.success) {
+        throw new MoodleSchemaError(wsfunction, parsed.error);
       }
-      throw error;
+      return parsed.data;
     }
-    const parsed = schema.safeParse(body);
-    if (!parsed.success) {
-      throw new MoodleSchemaError(
-        wsfunction,
-        parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'),
-      );
-    }
-    this.tokenProvenValid = true;
-    return parsed.data;
+
+    return data;
   }
 
-  /** Same as `call` but resolves to the typed error instead of throwing, for negative tests. */
-  async callExpectingError(wsfunction, params) {
+  /** Call a Moodle function expecting it to fail with a MoodleApiError (useful for negative tests). */
+  async callExpectingError(wsfunction, params = {}) {
     try {
-      await this.call(wsfunction, params, z.unknown());
+      await this.call(wsfunction, params);
     } catch (error) {
-      if (error instanceof Error) return error;
-      throw error;
+      return error;
     }
-    throw new Error(`${wsfunction} was expected to fail but succeeded`);
-  }
-
-  /**
-   * POST /login/token.php. Returns the token or throws MoodleTokenRequestError,
-   * whose `errorcode` (e.g. "invalidlogin") tests assert on.
-   */
-  static async requestToken(request, baseUrl, username, password, service) {
-    const response = await request.post(`${baseUrl}/login/token.php`, {
-      form: { username, password, service },
-    });
-    const body = await readJson(response);
-    const error = TokenErrorSchema.safeParse(body);
-    if (error.success) throw new MoodleTokenRequestError(error.data.errorcode, error.data.error);
-    return TokenSuccessSchema.parse(body).token;
+    throw new Error(`Expected ${wsfunction} to fail, but it succeeded.`);
   }
 }
 
-async function readJson(response) {
-  const text = await response.text();
-  if (!response.ok()) throw new MoodleHttpError(response.status(), text.slice(0, 300));
-  try {
-    return JSON.parse(text);
-  } catch {
-    // Moodle prints an HTML error page when web services are disabled or the site is in maintenance.
-    throw new MoodleHttpError(response.status(), `non-JSON body: ${text.slice(0, 300)}`);
+/** Request a web-service token from /login/token.php using Playwright's APIRequestContext. */
+export async function requestToken(request, baseUrl, username, password, service) {
+  const url = `${baseUrl.replace(/\/+$/, '')}/login/token.php`;
+  const response = await request.post(url, {
+    form: { username, password, service },
+  });
+  const rawBody = await response.text();
+  if (!response.ok()) {
+    throw new MoodleHttpError(response.status(), url, rawBody);
   }
+  const data = JSON.parse(rawBody);
+  if (data.error || data.errorcode) {
+    throw new MoodleTokenRequestError(data.errorcode || 'unknown_error', data.error || 'Failed');
+  }
+  const parsed = TokenResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new MoodleSchemaError('login/token.php', parsed.error);
+  }
+  return parsed.data.token;
 }

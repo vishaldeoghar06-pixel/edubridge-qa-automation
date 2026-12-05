@@ -1,35 +1,50 @@
-// Runs the Postman collection with Newman. Secrets come from the environment / provisioning
-// output and are passed as --env-var, so the committed environment file holds no secrets.
-import { execFileSync } from 'node:child_process';
-import { env } from '../utils/env.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import newman from 'newman';
+import { env, getCredentials, getGeneratedUserPassword } from '../utils/env.js';
 import { runId } from '../utils/run-id.js';
-import { requireProvisionState } from '../utils/sandbox.js';
+import { getAdminToken } from '../utils/sandbox.js';
 
-const { adminToken } = requireProvisionState();
-const vars = {
+const collection = path.resolve('postman/edubridge-moodle.postman_collection.json');
+const environment = JSON.parse(
+  fs.readFileSync(path.resolve('postman/edubridge-moodle.postman_environment.json'), 'utf8'),
+);
+
+const student = getCredentials('student');
+const overrides = {
   baseUrl: env.MOODLE_BASE_URL,
-  adminUsername: env.MOODLE_ADMIN_USERNAME,
-  adminToken,
-  studentUsername: env.MOODLE_STUDENT_USERNAME,
-  studentPassword: env.MOODLE_STUDENT_PASSWORD,
-  generatedPassword: env.MOODLE_GENERATED_USER_PASSWORD,
-  studentRoleId: String(env.MOODLE_ROLE_STUDENT_ID),
-  runId: `${runId}pm`,
+  adminToken: getAdminToken(),
+  studentUsername: student.username,
+  studentPassword: student.password,
+  generatedPassword: getGeneratedUserPassword(),
+  runId,
 };
 
-const args = [
-  'run',
-  'postman/edubridge-moodle.postman_collection.json',
-  '-e',
-  'postman/edubridge-moodle.postman_environment.json',
-  ...Object.entries(vars).flatMap(([k, v]) => ['--env-var', `${k}=${v}`]),
-  '--reporters',
-  'cli,htmlextra,junit',
-  '--reporter-htmlextra-export',
-  'newman/newman-report.html',
-  '--reporter-htmlextra-skipSensitiveData',
-  '--reporter-junit-export',
-  'newman/newman-junit.xml',
-];
-// No --bail: the cleanup requests at the end must run even when an earlier check fails.
-execFileSync('npx', ['newman', ...args], { stdio: 'inherit' });
+environment.values = environment.values.map((entry) =>
+  entry.key in overrides ? { ...entry, value: overrides[entry.key] } : entry,
+);
+
+fs.mkdirSync(path.resolve('newman'), { recursive: true });
+
+newman.run(
+  {
+    collection,
+    environment,
+    reporters: ['cli', 'htmlextra'],
+    reporter: {
+      htmlextra: {
+        export: path.resolve('newman/newman-report.html'),
+      },
+    },
+  },
+  (err, summary) => {
+    if (err) {
+      console.error(err);
+      process.exit(1);
+    }
+    if (summary.run.failures.length > 0) {
+      console.error(`Newman finished with ${summary.run.failures.length} failure(s).`);
+      process.exit(1);
+    }
+  },
+);

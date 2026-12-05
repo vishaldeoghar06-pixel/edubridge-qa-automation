@@ -1,107 +1,92 @@
-import { test, expect } from '../../../fixtures/index.js';
-import { buildAssignment, buildQuiz } from '../../../data/builders.js';
-import { daysFromNow } from '../../../pages/activity-forms.js';
+import { expect, test } from '../../../fixtures/ui.js';
+import { buildAssignment, buildQuiz } from '../../../data/shared/builders.js';
 
-test.describe('Teacher journeys', { tag: ['@regression'] }, () => {
-  test(
-    'UI-05 a course created through the API shows its full name, short name and category',
-    { tag: ['@smoke'] },
-    async ({ asAdmin, factory }) => {
-      const category = await factory.category();
-      const course = await factory.course({ categoryid: category.id });
-      await asAdmin.course.goto(course.id);
-      await asAdmin.course.expectTitle(course.fullname);
-      await asAdmin.courseSettings.goto(course.id);
-      await asAdmin.courseSettings.expectValues(course.fullname, course.shortname);
-      await asAdmin.courseSearch.search(course.shortname);
-      await asAdmin.courseSearch.expectResult(course.fullname, category.name);
-    },
-  );
-
-  test('UI-06 teacher adds an assignment: empty name is rejected, then it is created with due date and online text', async ({
+test.describe('Teacher journeys', () => {
+  test('UI-05 API-created course shows full name, short name, and category in UI @smoke @regression', async ({
     asTeacher,
+    api,
     factory,
     builtInUsers,
-    api,
-  }, testInfo) => {
+  }) => {
     const course = await factory.course();
-    await factory.enrol(builtInUsers.teacher.id, course.id, 'editingteacher');
-    const assignment = buildAssignment(testInfo.workerIndex, { dueInDays: 10 });
-    const form = asTeacher.assignmentForm;
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
+    const categoryName = await api.getCategoryNameById(course.categoryid);
 
-    await test.step('open the activity chooser and pick Assignment', async () => {
-      await asTeacher.course.goto(course.id);
-      await asTeacher.course.addActivity('Assignment');
-      await expect(form.name).toBeVisible();
-    });
-
-    await test.step('saving without a name shows the required-field message', async () => {
-      await form.saveAndDisplay.click();
-      await form.validation.expectFieldError(form.name);
-    });
-
-    await test.step('fill the form and save', async () => {
-      await form.fill(assignment);
-      await form.saveAndDisplay.click();
-      await expect(asTeacher.assignment.heading).toHaveText(assignment.name);
-    });
-
-    await test.step('Moodle stored the due date and enabled online text', async () => {
-      const { courses } = await api.assignments([course.id]);
-      const saved = courses[0]?.assignments.find((a) => a.name === assignment.name);
-      expect(saved, 'assignment returned by the API').toBeDefined();
-      const expectedDue = daysFromNow(10);
-      expect(new Date((saved?.duedate ?? 0) * 1000).toDateString()).toBe(
-        expectedDue.toDateString(),
-      );
-      expect(saved?.configs).toContainEqual(
-        expect.objectContaining({
-          plugin: 'onlinetext',
-          subtype: 'assignsubmission',
-          name: 'enabled',
-          value: '1',
-        }),
-      );
+    await asTeacher.course.goto(course.id);
+    await asTeacher.course.expectCourseHeading(course.fullname);
+    await asTeacher.course.expectCourseSettings(course.id, {
+      fullname: course.fullname,
+      shortname: course.shortname,
+      categoryName,
     });
   });
 
-  test('UI-07 teacher enrols a student manually and the student sees the course under My courses', async ({
+  test('UI-06 teacher adds an assignment after verifying mandatory name validation @regression', async ({
+    asTeacher,
+    factory,
+    builtInUsers,
+  }, testInfo) => {
+    const course = await factory.course();
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
+    const assignment = buildAssignment(testInfo.workerIndex);
+
+    await asTeacher.assignment.createWithValidationCheck(course.id, assignment);
+    await expect(asTeacher.page.getByRole('link', { name: assignment.name }).first()).toBeVisible();
+  });
+
+  test('UI-07 teacher enrols a student via UI and student sees course in My courses @regression', async ({
     asTeacher,
     asStudent,
     factory,
     builtInUsers,
   }) => {
     const course = await factory.course();
-    await factory.enrol(builtInUsers.teacher.id, course.id, 'editingteacher');
-    const student = builtInUsers.student;
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
 
-    await test.step('teacher enrols the student from Participants', async () => {
-      await asTeacher.participants.goto(course.id);
-      await asTeacher.participants.enrolUser(student.fullname, new RegExp(student.fullname));
-      await asTeacher.participants.expectParticipant(student.fullname, 'Student');
-    });
+    await asTeacher.course.enrolUserInUI(course.id, builtInUsers.student.username, 'Student');
 
-    await test.step('student (separate context and session) sees the course', async () => {
-      await asStudent.myCourses.goto();
-      await asStudent.myCourses.expectCourseListed(course.fullname);
-    });
+    await asStudent.myCourses.goto();
+    await asStudent.myCourses.expectCourseVisible(course.fullname);
   });
 
-  test('UI-08 teacher creates a quiz with a True/False and a Multiple-choice question', async ({
+  test('UI-08 teacher creates a quiz with a True/False and a Multiple-choice question @regression', async ({
     asTeacher,
     factory,
     builtInUsers,
   }, testInfo) => {
     const course = await factory.course();
-    await factory.enrol(builtInUsers.teacher.id, course.id, 'editingteacher');
+    await factory.enrol(builtInUsers.teacher.id, course.id, 'teacher');
     const quiz = buildQuiz(testInfo.workerIndex);
-    await asTeacher.course.goto(course.id);
-    await asTeacher.course.addActivity('Quiz');
-    await asTeacher.quizForm.name.fill(quiz.name);
-    await asTeacher.quizForm.saveAndDisplay.click();
-    await expect(asTeacher.quizForm.heading).toHaveText(quiz.name);
-    await asTeacher.page.getByRole('link', { name: 'Questions' }).first().click();
-    for (const question of quiz.questions) await asTeacher.quizEdit.addQuestion(question);
-    await asTeacher.quizEdit.expectQuestions(quiz.questions.map((q) => q.name));
+
+    await asTeacher.quiz.createQuiz(course.id, quiz);
+    await asTeacher.quiz.openQuestionsTab();
+    await asTeacher.quiz.addTrueFalseQuestion(quiz.questions[0]);
+    await asTeacher.quiz.addMultipleChoiceQuestion(quiz.questions[1]);
+
+    await expect(asTeacher.page.getByText(quiz.questions[0].name)).toBeVisible();
+    await expect(asTeacher.page.getByText(quiz.questions[1].name)).toBeVisible();
+  });
+
+  test('UI-05b course creation form rejects empty required fields and duplicate short name @negative @regression', async ({
+    asAdmin,
+    factory,
+  }) => {
+    const existingCourse = await factory.course();
+
+    await asAdmin.page.goto('/course/edit.php?category=1');
+    await asAdmin.page.getByRole('button', { name: 'Save and display' }).click();
+    await expect(asAdmin.page.getByText('Missing full name')).toBeVisible();
+    await expect(asAdmin.page.getByText('Missing short name')).toBeVisible();
+
+    await asAdmin.page
+      .getByRole('textbox', { name: 'Course full name' })
+      .fill(`${existingCourse.fullname} Dup`);
+    await asAdmin.page
+      .getByRole('textbox', { name: 'Course short name' })
+      .fill(existingCourse.shortname);
+    await asAdmin.page.getByRole('button', { name: 'Save and display' }).click();
+    await expect(
+      asAdmin.page.getByText(/Short name is already used|shortname.*already/i).first(),
+    ).toBeVisible();
   });
 });

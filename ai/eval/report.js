@@ -1,84 +1,89 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CATEGORIES, recordsDir } from './recorder.js';
+import { EVAL_DIR, EVAL_LOG_FILE } from './recorder.js';
 
-/**
- * Aggregates the per-test records into pass rates per category. When a test was retried only
- * its last attempt counts, so the report matches what the Playwright report says.
- */
-export function buildEvaluation(outputDir) {
-  const dir = recordsDir(outputDir);
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')) : [];
-  const latest = new Map();
-  for (const file of files) {
-    const [testId, retry] = file.replace('.json', '').split('-r');
-    const current = latest.get(testId);
-    if (!current || Number(retry) > current.retry)
-      latest.set(testId, { retry: Number(retry), file });
+/** Read recorded AI checks, aggregate pass rate per category, and write Markdown + HTML reports. */
+export function buildEvaluationReport() {
+  fs.mkdirSync(EVAL_DIR, { recursive: true });
+
+  const entries = fs.existsSync(EVAL_LOG_FILE)
+    ? fs
+        .readFileSync(EVAL_LOG_FILE, 'utf8')
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+
+  const categories = new Map();
+  for (const entry of entries) {
+    const current = categories.get(entry.category) || { total: 0, passed: 0 };
+    current.total += 1;
+    if (entry.passed) {
+      current.passed += 1;
+    }
+    categories.set(entry.category, current);
   }
-  const records = [...latest.values()].flatMap(
-    ({ file }) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')).records,
-  );
-  const categories = CATEGORIES.map((category) => {
-    const rows = records.filter((r) => r.category === category);
-    const passed = rows.filter((r) => r.passed).length;
-    return {
-      category,
-      total: rows.length,
-      passed,
-      rate: rows.length ? passed / rows.length : null,
-    };
+
+  const rows = [...categories.entries()].map(([category, stats]) => {
+    const rate = stats.total === 0 ? 0 : Math.round((stats.passed / stats.total) * 100);
+    return { category, ...stats, rate };
   });
-  const failures = records.filter((r) => !r.passed);
-  return { categories, failures, total: records.length, passed: records.length - failures.length };
-}
 
-const pct = (rate) => (rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`);
+  const totalChecks = entries.length;
+  const totalPassed = entries.filter((e) => e.passed).length;
+  const overallRate = totalChecks === 0 ? 0 : Math.round((totalPassed / totalChecks) * 100);
 
-export function toMarkdown(evaluation, meta) {
-  const lines = [
-    '# AI Study Assistant - evaluation report',
+  const mdLines = [
+    '# AI Study Assistant Evaluation Report',
     '',
-    `- Mode: **${meta.mode}**  |  Generated: ${meta.generatedAt}  |  Golden dataset v${meta.datasetVersion}`,
-    `- Overall: **${evaluation.passed}/${evaluation.total}** checks passed`,
+    `Overall: **${totalPassed}/${totalChecks} (${overallRate}%)**`,
     '',
-    '| Category | Passed | Total | Pass rate |',
-    '|---|---:|---:|---:|',
-    ...evaluation.categories.map(
-      (c) => `| ${c.category} | ${c.passed} | ${c.total} | ${pct(c.rate)} |`,
-    ),
-    '',
-    '## Failed checks',
-    '',
-    ...(evaluation.failures.length
-      ? evaluation.failures.map((f) => `- **${f.category} / ${f.caseId}**: ${f.detail}`)
-      : ['None.']),
+    '| Category | Passed | Total | Pass Rate |',
+    '| --- | ---: | ---: | ---: |',
+    ...rows.map((r) => `| ${r.category} | ${r.passed} | ${r.total} | ${r.rate}% |`),
     '',
   ];
-  return lines.join('\n');
-}
+  const markdown = mdLines.join('\n');
 
-export function toHtml(evaluation, meta) {
-  const esc = (s) =>
-    String(s).replace(
-      /[&<>"]/g,
-      (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch],
-    );
-  const rows = evaluation.categories
+  const htmlRows = rows
     .map(
-      (c) =>
-        `<tr><td>${esc(c.category)}</td><td>${c.passed}</td><td>${c.total}</td><td class="${c.rate === 1 ? 'ok' : c.rate === null ? '' : 'bad'}">${pct(c.rate)}</td></tr>`,
+      (r) =>
+        `<tr><td>${r.category}</td><td>${r.passed}</td><td>${r.total}</td><td>${r.rate}%</td></tr>`,
     )
     .join('');
-  const failures = evaluation.failures.length
-    ? `<ul>${evaluation.failures.map((f) => `<li><b>${esc(f.category)} / ${esc(f.caseId)}</b>: ${esc(f.detail)}</li>`).join('')}</ul>`
-    : '<p>None.</p>';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>AI evaluation</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem;max-width:56rem}table{border-collapse:collapse}
-td,th{border:1px solid #ccc;padding:.35rem .75rem;text-align:left}.ok{color:#11734b}.bad{color:#b3261e;font-weight:600}</style>
-</head><body><h1>AI Study Assistant - evaluation report</h1>
-<p>Mode <b>${esc(meta.mode)}</b> · generated ${esc(meta.generatedAt)} · golden dataset v${esc(meta.datasetVersion)} ·
-<b>${evaluation.passed}/${evaluation.total}</b> checks passed</p>
-<table><tr><th>Category</th><th>Passed</th><th>Total</th><th>Pass rate</th></tr>${rows}</table>
-<h2>Failed checks</h2>${failures}</body></html>`;
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Evaluation Report</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    table { border-collapse: collapse; min-width: 420px; }
+    th, td { border: 1px solid #ddd; padding: 8px 12px; text-align: left; }
+    th { background: #f5f5f5; }
+  </style>
+</head>
+<body>
+  <h1>AI Study Assistant Evaluation Report</h1>
+  <p>Overall: <strong>${totalPassed}/${totalChecks} (${overallRate}%)</strong></p>
+  <table>
+    <thead><tr><th>Category</th><th>Passed</th><th>Total</th><th>Pass Rate</th></tr></thead>
+    <tbody>${htmlRows}</tbody>
+  </table>
+</body>
+</html>
+`;
+
+  const mdPath = path.join(EVAL_DIR, 'ai-evaluation.md');
+  const htmlPath = path.join(EVAL_DIR, 'ai-evaluation.html');
+  fs.writeFileSync(mdPath, markdown, 'utf8');
+  fs.writeFileSync(htmlPath, html, 'utf8');
+
+  // Remove raw JSONL log after summarizing so the next run starts clean.
+  if (fs.existsSync(EVAL_LOG_FILE)) {
+    fs.unlinkSync(EVAL_LOG_FILE);
+  }
+
+  return { markdown, html, mdPath, htmlPath, totalChecks, totalPassed, overallRate };
 }

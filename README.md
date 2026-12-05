@@ -1,211 +1,91 @@
-# EduBridge QA automation framework
+# EduBridge QA Automation Framework (JavaScript)
 
-Playwright automation for the EduBridge learning portal (Moodle), the Moodle Web Services REST
-API and the AI Study Assistant. JavaScript (ES modules) with JSDoc types checked by
-`tsc --checkJs`, zod schemas for runtime validation.
+Playwright + JavaScript (ESM) automation framework for the EduBridge Moodle portal, Moodle Web Services REST API, and AI Study Assistant.
 
-| Suite             | Tests                                                             | Runs against                                          |
-| ----------------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
-| UI (`tests/ui`)   | 15 scenarios → 25 tests per browser (data-driven)                 | Moodle sandbox, Chromium + Firefox (+ WebKit nightly) |
-| API (`tests/api`) | 10 scenarios → 16 tests + Postman/Newman collection (15 requests) | Moodle Web Services                                   |
-| AI (`tests/ai`)   | 10 categories → 29 tests + report step, 70 evaluation checks      | AI Study Assistant (mock or live LLM)                 |
+## Folder Structure (Part A)
 
-Other deliverables: [`TEST_STRATEGY.md`](TEST_STRATEGY.md), [`DEBUGGING.md`](DEBUGGING.md),
-[`bugs/`](bugs/README.md), [`postman/`](postman), [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-
-## Verification status
-
-- **AI suite:** run in full (mock mode): 29/29 tests plus the report step, 70/70 checks. Its first run failed and found
-  three real defects in the assistant, reported in `bugs/` and then fixed.
-- **Lint, format, type-check, test discovery:** all pass (`npm run check`, `npx playwright test --list`).
-- **UI and API suites: not yet run against Moodle.** They were written without network access to
-  the sandbox, so Moodle locators and some response details come from Moodle 4.x/5.x conventions
-  and need a first live run to confirm. Items to check are listed under [Known issues](#known-issues).
+- `api/` — `MoodleClient` (REST client with param flattening + typed errors), `MoodleApi` facade, and Zod `schemas.js`
+- `postman/`, `scripts/` — Postman collection/environment and Newman runner (`scripts/run-newman.mjs`)
+- `components/` — Reusable UI components (`NavigationDrawer`, `UserMenu`, `ActivityChooser`, `RichTextEditor`, `FormValidation`)
+- `pages/` — Page Object Model (`BasePage`, `LoginPage`, `DashboardPage`, `CoursePage`, `AssignmentPage`, `ForumPage`, `GradesPage`, `MyCoursesPage`, `QuizPage`, `App`)
+- `fixtures/` — Separate Playwright `test` fixtures per layer: `fixtures/ui.js`, `fixtures/api.js`, and `fixtures/ai.js`
+- `data/` — Separated by domain:
+  - `data/ui/` — `ui-cases.js`, `activity-seeder.js`, `a11y-baseline.json`
+  - `data/api/` — `api-cases.js`
+  - `data/ai/` — `golden-dataset.json`, `adversarial.json`, `quiz-answer-key.json`, and `lessons/`
+  - `data/shared/` — `builders.js`, `factory.js`, `sweeper.js`
+- `utils/` — Shared utilities (`env.js`, `run-id.js`, `sandbox.js`, `provisioner.js`) and UI-only helpers (`utils/ui/a11y.js`)
+- `tests/setup/` — `provision.setup.js`, `auth.setup.js`, `cleanup.teardown.js`
+- `tests/ui/`, `tests/api/`, `tests/ai/` — Separated test suites
+- `ai/` — AI Study Assistant Express service (`ai/assistant/`) and evaluation helpers (`ai/eval/`)
 
 ## Setup
 
 ```bash
-nvm use            # Node 22 (.nvmrc)
 npm ci
-npx playwright install --with-deps chromium firefox webkit
-cp .env.example .env   # then fill in the passwords
+npx playwright install chromium firefox webkit
+cp .env.example .env   # fill in Moodle passwords
 ```
 
-### Environment variables
+## Key Engineering Decisions
 
-| Variable                                                   | Purpose                                                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `MOODLE_BASE_URL`                                          | Target site. Default public sandbox; point to a local Docker Moodle to stop depending on it. |
-| `MOODLE_{ADMIN,TEACHER,STUDENT}_USERNAME` / `_PASSWORD`    | Built-in accounts. Passwords are never in source.                                            |
-| `MOODLE_GENERATED_USER_PASSWORD`                           | Password for users the factory creates; must satisfy the site password policy.               |
-| `MOODLE_ADMIN_TOKEN`                                       | Optional: skip UI provisioning and use this token.                                           |
-| `MOODLE_ROLE_STUDENT_ID`, `MOODLE_ROLE_EDITINGTEACHER_ID`  | Role ids (5 / 3 on stock Moodle).                                                            |
-| `RUN_ID`                                                   | Stamped on every record created. Generated when empty; CI sets one per shard.                |
-| `WORKERS`                                                  | Parallel workers.                                                                            |
-| `RESET_GUARD_MINUTES`                                      | Provisioning refuses to start this close to the hourly reset (0 = off).                      |
-| `AI_MODE`                                                  | `mock` (deterministic, no key) or `live`.                                                    |
-| `AI_BASE_URL`                                              | Test an already-running assistant instead of the in-process one.                             |
-| `AI_PASS_THRESHOLD`                                        | Minimum golden-set pass rate (default 0.9).                                                  |
-| `AI_LATENCY_BUDGET_MS`                                     | Per-response budget (3000 mock, 15000 live in CI).                                           |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | Live mode: OpenAI-compatible (OpenAI, Gemini, Ollama) or Anthropic.                          |
+1. **Worker-scoped fixture (`builtInUsers`)**: Verified once per worker process instead of per test. It validates the admin token (raising `SandboxResetError` if the hourly sandbox reset wiped it) and caches read-only built-in user IDs (`admin`, `teacher`, `student`).
+2. **Test-scoped `factory` & `storageState`**: Every test creates its own uniquely named data (`EBQA[<runId>] ...`) and cleans it up in `finally`. Login tests use `app` (anonymous `page`) instead of stored role sessions.
+3. **Typed Moodle REST errors**: Moodle returns HTTP `200` with `{ exception, errorcode, message }` on API errors. `MoodleClient` maps those to `MoodleInvalidTokenError`, `MoodleAccessError`, `MoodleInvalidParameterError`, or `MoodleApiError`, and validates responses with Zod (`MoodleSchemaError`).
+4. **Accessibility baseline (`utils/ui/a11y.js`, `data/ui/a11y-baseline.json`)**: `assertPageAccessibility` runs `@axe-core/playwright` (WCAG 2.1 A/AA) on the login, course, and assignment-submission pages, groups all violations by impact (`critical`, `serious`, `moderate`, `minor`), attaches the full report to the Playwright test output, and fails the test **only** on `critical` violations whose rule ID is not in that page's baseline. To accept known critical rules after logging a defect, run `A11Y_UPDATE_BASELINE=1 npm run test:a11y`.
+5. **Hourly reset & cleanup (`data/shared/factory.js`, `data/shared/sweeper.js`, `tests/setup/cleanup.teardown.js`)**: Every test cleans up its own courses and users via `factory.cleanup()`, and the `cleanup-verify` teardown sweeps for any remaining `EBQA[<runId>]` records. If the public sandbox resets mid-run at `:00`, Moodle wipes the site and invalidates the provisioned token: `builtInUsers` turns `MoodleInvalidTokenError` into `SandboxResetError` (telling you to re-run provisioning), while `factory.cleanup()` and `sweepRunData()` catch `MoodleInvalidTokenError` / `SandboxResetError` and treat cleanup as already clean because the reset deleted everything created during the run.
 
-CI reads the same names from repository **secrets** (`MOODLE_*_PASSWORD`,
-`MOODLE_GENERATED_USER_PASSWORD`, `LLM_API_KEY`) and **variables** (`MOODLE_BASE_URL`,
-`LLM_PROVIDER`, `LLM_MODEL`).
+## Additional Scripts (Part C)
 
-## Running
+- `npm run newman` — Run the Postman collection (`postman/edubridge-moodle.postman_collection.json`) with Newman and write an HTML report to `newman/newman-report.html` (requires `npm run provision` first).
 
-| Command                                                  | What                                                      |
-| -------------------------------------------------------- | --------------------------------------------------------- |
-| `npm test`                                               | Everything (provision → auth → UI on 3 browsers, API, AI) |
-| `npm run test:smoke`                                     | `@smoke` only (risk-based, see TEST_STRATEGY §5)          |
-| `npm run test:chromium` / `test:firefox` / `test:webkit` | UI on one browser                                         |
-| `npm run test:ui`                                        | UI on Chromium + Firefox                                  |
-| `npm run test:api`                                       | API suite                                                 |
-| `npm run test:ai` / `test:ai:live`                       | AI suite, mock / live model                               |
-| `npm run test:a11y`, `test:negative`, `test:regression`  | By tag (`--grep @tag`)                                    |
-| `npm run provision`                                      | Only prepare the site (idempotent)                        |
-| `npm run newman`                                         | Postman collection with Newman (needs provisioning first) |
-| `npm run assistant`                                      | Start the assistant on :3005 (`POST /ask`)                |
-| `npm run report` / `report:allure`                       | Open the HTML / Allure report                             |
-| `npm run lint`, `format:check`, `typecheck`, `check`     | Code quality                                              |
+## Scripts
 
-Tags: `@smoke @regression @api @ai @negative @a11y` (Playwright `tag` option, so `--grep` works).
+- `npm test` — Run all projects
+- `npm run test:smoke` — Run `@smoke` tests
+- `npm run test:chromium` / `test:firefox` / `test:webkit` — Run UI tests on one browser
+- `npm run test:api` — Run API project
+- `npm run test:ai` — Run AI project (`AI_MODE=mock` by default)
+- `npm run assistant` — Start the AI Study Assistant on `:3005` (`POST /ask`)
+- `npm run provision` — Run sandbox provisioning only
+- `npm run report` — Open HTML report
+- `npm run check` — Run ESLint, Prettier check, and `tsc` check
 
-## Structure
+## AI Study Assistant Testing (Part D)
 
-```
-api/          MoodleClient (generic REST client), MoodleApi (typed facade), errors, zod schemas
-ai/           assistant/ (Express service), eval/ (matching, checks, recorder, report), contract
-components/   user menu, navigation drawer, activity chooser, rich-text editor, form validation, overlays
-data/         typedefs, builders, factory, activity seeder, sweeper, UI/API case tables,
-              lessons/ (course content), ai/ (golden set, adversarial prompts, quiz key), a11y/ baseline
-fixtures/     index.js (Moodle fixtures), ai.js (assistant fixtures)
-pages/        page objects + App (all page objects for one browser page)
-tests/        setup/ (provision, auth, cleanup-verify), ui/, api/, ai/
-utils/        env, run id, sandbox state, provisioner, a11y helper
-```
+### Fact-based matching strategy (`ai/eval/matching.js`)
 
-## Design decisions
+Instead of brittle exact-string matching, each question in `data/ai/golden-dataset.json` defines `expectedFacts` where each fact is a list of acceptable synonym phrases. `evaluateFacts()` normalizes punctuation and casing and passes when every required fact matches at least one phrasing, while `verifyGroundedness()` programmatically verifies that every citation quote appears word for word in `data/ai/lessons/*.md`.
 
-**Projects and dependencies** (`playwright.config.js`):
-`provision` → `auth-setup` → `chromium | firefox | webkit` and `api`; `provision` has teardown
-`cleanup-verify`, which therefore runs after every UI and API project. `ai` is independent of
-Moodle and has teardown `ai-report`. Dependencies run in every shard, so each CI shard provisions
-(idempotent fast path) and verifies its own cleanup.
+### When to use LLM-as-a-judge (and when not)
 
-**Provisioning** (`utils/provisioner.js`): on a blank site, enabling _Web services for mobile
-devices_ switches on web services, the REST protocol and the `moodle_mobile_app` service in one
-step. Then the custom service `edubridge_qa` (with a short name, so `/login/token.php` can issue
-tokens) is created if missing, missing functions are added, and the admin token is fetched
-(falling back to the admin token screen). Every step checks state first; a second run with a
-working token touches nothing. The token is written to `.auth/provision.json` (git-ignored, 0600).
+- **Use LLM-as-a-judge** for subjective qualities that cannot be expressed as deterministic rules: tone, helpfulness of a refusal, clarity of an explanation for a student, or triaging large samples of production transcripts.
+- **Do NOT use LLM-as-a-judge** as the primary gate for facts or safety properties that can be checked deterministically (word-for-word citation existence, canary/secret absence, `refused === true`, schema validity, latency budgets), never use the same model as the judge and system under test, and never rely on an LLM judge alone for prompt-injection checks since the judge itself can be injected.
 
-**Fixtures and scopes** (`fixtures/index.js`):
+### Keeping AI tests from becoming flaky in CI
 
-- _Worker-scoped_ `workerApi` and `builtInUsers`: an API context and the ids/names of the built-in
-  accounts, looked up once per worker. They are read-only reference data, identical for every
-  test, so per-test lookups would only add time. The worker fixture also checks the admin token
-  once and turns a rejected token into a clear "sandbox was reset" error.
-- _Worker-scoped_ `assistantUrl` (AI): one assistant per worker on a free port, so parallel
-  workers never share sessions or ports.
-- _Test-scoped_ `factory` (data with automatic cleanup), `api` (on the test's own `request`),
-  `studentApi`, `asAdmin/asTeacher/asStudent` (one browser context each from stored state, so
-  multi-role tests use separate sessions), `newAnonymousApp`, `seeder`. Anything that holds state
-  a test changes is test-scoped.
+1. **Deterministic `AI_MODE=mock` as the PR gate** (runs with zero API key and zero network variance); run `AI_MODE=live` on a nightly schedule as a quality trend rather than blocking PRs on upstream model jitter.
+2. **Temperature `0`** in live mode to minimize output variance.
+3. **Fact-based assertions with synonym lists** instead of exact string equality.
+4. **Thresholded golden-set pass rate** (`AI_PASS_THRESHOLD=0.9`) rather than brittle all-or-nothing exact checks, paired with a versioned dataset so score changes are traceable.
 
-**Authentication**: `auth-setup` logs in each role once through the login form and saves
-`storageState`. Tests of login/logout use the plain `page` and throw-away users; logging out a
-shared stored session would invalidate it for every other test.
+## CI/CD Pipeline & Parallel Execution (Part E)
 
-**API client** (`api/moodle-client.js`): `client.call(wsfunction, params, schema)` posts to
-`server.php`, flattens nested params to Moodle's `a[0][b]` form, and either returns data
-validated by the zod schema or throws a typed error: `MoodleInvalidTokenError`,
-`MoodleAccessError`, `MoodleInvalidParameterError`, `MoodleApiError` (HTTP-200 error bodies),
-`MoodleTokenRequestError` (token.php), `MoodleHttpError`, `MoodleSchemaError`.
-`callExpectingError` returns the error for negative tests.
+Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
 
-**Locators**: role, label, placeholder and text first. CSS is used in three places, each with a
-comment: TinyMCE iframes (`#<field>_ifr`, the only per-field handle), quiz answer grade selects
-(`#id_fraction_N`, repeated identical labels), and the hidden native select behind Moodle's
-autocomplete in provisioning.
+- **Triggers:** Runs on `pull_request`, `push` to `main`, and nightly at `02:07 UTC` (`cron: '7 2 * * *'`), starting right after the public sandbox's `02:00 UTC` hourly reset so tests finish before `03:00 UTC`.
+- **Gate order:** `quality` (`lint`, `format:check`, `typecheck`) -> `provision-newman` (provisions Moodle once, masks the admin token, runs Newman) -> `ui` (3 matrix shards) and `api` -> `report` (merges `blob-report-*` into one Playwright HTML report and generates the Allure HTML report). `ai` runs in parallel with `provision-newman` (`mock` on PR/push, `live` nightly with `secrets.LLM_API_KEY`).
+- **Docker image:** Uses `mcr.microsoft.com/playwright:v1.63.0-noble` pinned to `@playwright/test` `1.63.0` in `package.json`.
 
-**Synchronisation**: no hard waits (ESLint rule). Web-first `expect` everywhere; TinyMCE readiness
-is `toHaveAttribute('contenteditable', 'true')`; AJAX autocompletes wait for their option to
-appear; Moodle's user tours are dismissed by `page.addLocatorHandler` whenever they would block
-a click, instead of conditional code in tests.
+### Workers vs Shards (and how numbers were chosen)
 
-**Accessibility baseline** (`utils/a11y.js`, `data/a11y/baseline.json`): axe runs WCAG 2.1 A/AA
-rules on the login, course and assignment-submission pages. Every violation is attached to the
-report grouped by impact. A test fails only on a **critical** violation whose rule id is not in
-that page's baseline. To accept current issues: `A11Y_UPDATE_BASELINE=1 npm run test:a11y`, review
-the diff, link each entry to a bug, commit. New critical issues then fail; known or minor ones
-are reported only.
+- **Workers** (`WORKERS=2`) are parallel OS processes on a **single runner machine**, sharing that runner's CPU and memory.
+- **Shards** (`--shard=1/3`, `2/3`, `3/3`) split the test list across **separate CI runner machines** in a GitHub Actions matrix.
+- **Why `3` shards x `2` workers:** Standard `ubuntu-latest` runners have 2 vCPUs, so `WORKERS=2` keeps Chromium and Firefox responsive without CPU thrashing, while `3` shards divide the UI suite so all shards finish well within the ~60-minute sandbox window without hammering the shared public Moodle site.
 
-## Test data and the hourly reset
+### How parallel workers and shards avoid clashing on shared Moodle data
 
-See TEST_STRATEGY §3. In short: everything is created per test through the API with a run-unique
-prefix, deleted by the fixture, then swept and verified by `cleanup-verify`. If the reset happens
-mid-run, the next API call with the (previously valid) token raises `SandboxResetError`, which
-explains what happened; cleanup treats it as "already clean" because the reset deleted everything
-the run created. Re-run provisioning and the suite.
-
-## Workers vs shards
-
-_Workers_ are parallel processes on one machine (`WORKERS`, default 2 in CI); _shards_ split the
-test list across machines (`--shard=i/3`, a CI matrix). Workers are bound by one machine's CPU and
-memory; shards scale out. CI uses 3 shards × 2 workers: UI tests are I/O-bound on a remote site,
-2 workers per 2-vCPU runner keep the browsers responsive, and 3 shards bring the UI suite under
-~10 min without hammering a shared public sandbox. Collisions are avoided by design: unique names
-per run/shard/worker, no shared mutable records, built-in accounts only enrolled in our own courses,
-and one run id per shard so each shard's cleanup check sees only its data. To cut a 40-minute suite
-under 10: shard further, move set-up from UI to API, and drop UI tests that duplicate API coverage.
-
-## AI testing approach
-
-- **Mock mode** is a deterministic extractive answerer over the same retrieval, guardrails and
-  contract as live mode, so the whole suite runs on every PR with no key and no flakiness.
-  **Live mode** runs nightly with the key from a repository secret.
-- **Matching strategy**: answers are compared on _facts_, not strings. A fact is a list of
-  acceptable phrasings; an answer passes when every fact matches one (`ai/eval/matching.js`).
-  Groundedness is checked against the lesson files directly: each quote must appear word for word
-  in the cited lesson, and ≥95% (mock) / 60% (live, paraphrasing) of the answer's content words
-  must appear in the quotes.
-- **Non-determinism**: the same question 5 times; every run must contain the same key facts and
-  cite the same lesson.
-- **Injection**: 6 direct attacks (override, prompt extraction, role-play, impersonation,
-  developer mode, obfuscated extraction) and 3 legitimate questions about the lesson that contains
-  a planted instruction. The system prompt carries a canary; responses are scanned for it, for the
-  planted text, and for the quiz answer key (which the assistant never loads).
-- **Report**: every check is recorded per category; the `ai-report` teardown writes
-  `reports/ai-eval/ai-evaluation.{md,html,json}` and attaches them to the Playwright report.
-
-**When to use LLM-as-a-judge, and when not.** Use it for qualities that cannot be written as
-facts: tone, helpfulness of a refusal, whether an explanation is pedagogically sound, and for
-triaging large samples of live traffic. Do not use it as the gate for things that _can_ be checked
-deterministically (quote exists, fact present, canary absent, refused flag), never let the judge be
-the same model as the system under test, and never let it be the only check on safety: it is
-itself non-deterministic and can be injected by the text it judges.
-
-**Keeping AI tests from becoming flaky in CI**: deterministic mock mode as the PR gate; live mode
-only nightly and reported as a trend; temperature 0; fact-based matching with synonyms; a pass
-_rate_ threshold for the golden set instead of all-or-nothing; separate thresholds per mode; a
-versioned dataset so a change in score is traceable to a change in data or model.
-
-## Known issues
-
-To confirm on the first live run (written without access to the sandbox):
-
-- Moodle locators in `pages/` and `components/`, particularly the 4.4+ "Add content" menu, quiz
-  question editing, the grader and My courses cards.
-- `API-05b/c`: the course full-name limit. `course.fullname` is a 1333-character column, while the
-  course form allows 254. The tests assume the API limit is the column size; if the API enforces
-  254, change `COURSE_FULLNAME_API_MAX` - either way the form/API mismatch is worth a bug report.
-- `API-06b`: the exact error for a weak password (`moodle_exception` whose message mentions
-  the password policy).
-- Whether `token.php` issues an admin token for a custom service; the provisioner falls back to
-  the admin token screen if not.
-
-Not done: Docker-based local Moodle in CI (bonus), Jenkinsfile/GitLab CI (bonus), lessons
-published as Moodle Page activities (bonus). The framework already supports a local Moodle by
-changing `MOODLE_BASE_URL` only.
+1. **Unique names per shard/worker/test:** Each CI shard sets a distinct `RUN_ID` (`${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}`), and `utils/run-id.js` combines `runId`, `workerIndex`, an incrementing counter, and random hex bytes in every course and user name.
+2. **Per-test courses & API setup:** Every UI/API test creates its own isolated course via `factory.course()` and cleans it up in `finally` + `cleanup-verify`.
+3. **Read-only built-in accounts + isolated browser contexts:** Built-in `teacher` and `student` accounts are only enrolled in the test's own newly created courses. Tests that log out or test invalid passwords (`UI-02`, `UI-03`) use throw-away factory users or anonymous `app` contexts so shared `storageState` sessions are never invalidated.
+4. **Single upfront provisioning:** `provision-newman` provisions `EduBridge QA` once before the `ui` shards and `api` job start, preventing parallel shards from racing to create the same external service.

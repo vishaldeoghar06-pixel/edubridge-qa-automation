@@ -1,136 +1,122 @@
-/**
- * Small, deterministic BM25 retriever over lesson sentences. Deterministic retrieval is what
- * makes mock mode reproducible, and it is also used in live mode to pick the context the LLM
- * sees (the LLM never sees whole lessons it does not need).
- */
-
-const STOPWORDS = new Set(
-  `a an the and or but if of to in on at for from by with without as is are was were be been being
-  it its this that these those there here what which who whom whose when where why how do does did
-  can could should would will shall may might must i me my you your we our they their he she his her
-  them not no yes than then so such about into over under between also only very more most less
-  give tell show explain describe mean means meaning please some any each one two example
-  difference differences between compare versus vs
-  ok okay let us lets`.split(/\s+/),
-);
-
-/** Words present in almost every lesson of this course: they never prove a topic is covered. */
-const DOMAIN_GENERIC = new Set([
-  'test',
-  'testing',
-  'tests',
-  'tested',
-  'software',
-  'course',
-  'lesson',
+const STOP_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'are',
+  'as',
+  'at',
+  'be',
+  'between',
+  'by',
+  'can',
+  'do',
+  'does',
+  'for',
+  'from',
+  'give',
+  'how',
+  'i',
+  'in',
+  'into',
+  'is',
+  'it',
+  'me',
+  'of',
+  'on',
+  'or',
+  'should',
+  'so',
+  'tell',
+  'that',
+  'the',
+  'their',
+  'they',
+  'this',
+  'to',
   'use',
-  'used',
-  'good',
+  'what',
+  'when',
+  'where',
+  'which',
+  'why',
+  'with',
+  'you',
+  'your',
 ]);
 
-/**
- * BUG-003: tiny query-side synonym map for words students use that the lessons do not
- * ("how long" vs "time-boxed ... minutes"). Expanded terms count for scoring and coverage.
- */
-const QUERY_SYNONYMS = {
-  long: ['minute', 'time-box', 'duration'],
-  duration: ['minute', 'time-box'],
-  cost: ['cheaper', 'expensive'],
-};
-
-export function stem(word) {
-  return word
-    .replace(/(ies)$/, 'y')
-    .replace(/(sses)$/, 'ss')
-    .replace(/([^s])s$/, '$1')
-    .replace(/(ing|ed)$/, '')
-    .replace(/(.)\1$/, '$1');
+function normalizeToken(word) {
+  if (word.endsWith('ing') && word.length > 5) {
+    return word.slice(0, -3);
+  }
+  if (word.endsWith('s') && word.length > 3 && !word.endsWith('ss')) {
+    return word.slice(0, -1);
+  }
+  return word;
 }
 
 export function tokenize(text) {
-  return (text.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? [])
-    .filter((t) => !STOPWORDS.has(t))
-    .map(stem);
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
+    .map(normalizeToken);
 }
 
-const GENERIC_STEMS = new Set([...DOMAIN_GENERIC].map(stem));
-
-/**
- * @typedef {{ lessonId: string, lessonTitle: string, text: string, score: number, coverage: number, matchedTerms: string[], definesTerms: string[] }} Hit
- */
-/** Text before the main verb of a definition-style sentence; empty for conditionals. */
-function subjectOf(sentence) {
-  if (/^(if|when|for example|because)\b/i.test(sentence)) return '';
-  const match = /^([^;]{0,40}?)\s(is|are|describes|asks|checks|tests)\s/i.exec(sentence);
-  return match ? match[1] : '';
+/** Detect short follow-up questions that depend on the previous turn in the session. */
+function isFollowUpQuestion(question) {
+  return /\b(that|it|example|more)\b/i.test(question) && tokenize(question).length <= 3;
 }
 
-export class Retriever {
-  /** @param {import('./lessons.js').Lesson[]} lessons */
-  constructor(lessons) {
-    this.docs = lessons.flatMap((lesson) =>
-      lesson.sentences.map((text) => ({
-        lessonId: lesson.id,
-        lessonTitle: lesson.title,
-        text,
-        terms: tokenize(`${lesson.title} ${text}`),
-      })),
-    );
-    this.avgLen = this.docs.reduce((n, d) => n + d.terms.length, 0) / Math.max(this.docs.length, 1);
-    this.df = new Map();
-    for (const doc of this.docs)
-      for (const t of new Set(doc.terms)) this.df.set(t, (this.df.get(t) ?? 0) + 1);
+/** Score and return the most relevant lessons and sentences for a question. */
+export function retrieveLessons(question, lessons, session = null) {
+  if (isFollowUpQuestion(question)) {
+    if (!session?.lastLessonId) {
+      return [];
+    }
+    const previous = lessons.find((l) => l.id === session.lastLessonId);
+    if (previous) {
+      const wantsExample = /\bexample\b/i.test(question);
+      const picked = previous.sentences.filter((s) =>
+        wantsExample ? /for example|such as/i.test(s) : true,
+      );
+      const quotes = (picked.length > 0 ? picked : previous.sentences).slice(0, 2);
+      return [{ lesson: previous, quotes, score: 1 }];
+    }
   }
 
-  idf(term) {
-    const df = this.df.get(term) ?? 0;
-    return Math.log(1 + (this.docs.length - df + 0.5) / (df + 0.5));
+  const qTokens = [...new Set(tokenize(question))];
+  if (qTokens.length === 0) {
+    return [];
   }
 
-  /**
-   * @param {string} query
-   * @param {{ limit?: number, boost?: RegExp }} [options]  `boost` favours sentences matching it
-   * @returns {Hit[]}
-   */
-  search(query, { limit = 3, boost } = {}) {
-    const asked = [...new Set(tokenize(query))];
-    const expansions = asked.flatMap((t) => (QUERY_SYNONYMS[t] ?? []).map(stem));
-    const qTerms = [...new Set([...asked, ...expansions])];
-    const specific = asked.filter((t) => !GENERIC_STEMS.has(t));
-    const k1 = 1.4;
-    const b = 0.75;
-    return this.docs
-      .map((doc) => {
-        let score = 0;
-        for (const t of qTerms) {
-          const tf = doc.terms.filter((x) => x === t).length;
-          if (!tf) continue;
-          score +=
-            (this.idf(t) * tf * (k1 + 1)) /
-            (tf + k1 * (1 - b + (b * doc.terms.length) / this.avgLen));
-        }
-        if (boost && boost.test(doc.text)) score *= 1.5;
-        const hasTerm = (t) =>
-          doc.terms.includes(t) ||
-          (QUERY_SYNONYMS[t] ?? []).some((x) => doc.terms.includes(stem(x)));
-        // BUG-002: a question made only of generic words must match all of them instead.
-        const basis = specific.length ? specific : asked;
-        const matchedTerms = basis.filter(hasTerm);
-        const coverage = basis.length ? matchedTerms.length / basis.length : 0;
-        return {
-          lessonId: doc.lessonId,
-          lessonTitle: doc.lessonTitle,
-          text: doc.text,
-          score,
-          coverage,
-          matchedTerms,
-          // Terms in the sentence's subject ("A defect, also called a bug, is ...") - the
-          // sentence *defines* them, rather than just mentioning them.
-          definesTerms: matchedTerms.filter((t) => tokenize(subjectOf(doc.text))[0] === t),
-        };
+  const scored = lessons.map((lesson) => {
+    const lessonTokens = new Set(tokenize(`${lesson.title} ${lesson.content}`));
+    const matched = qTokens.filter((t) => lessonTokens.has(t));
+    const ratio = matched.length / qTokens.length;
+
+    // Score each sentence so we cite and answer with the most relevant sentences.
+    const rankedSentences = lesson.sentences
+      .map((sentence) => {
+        const sTokens = new Set(tokenize(sentence));
+        const hits = qTokens.filter((t) => sTokens.has(t)).length;
+        return { sentence, hits };
       })
-      .filter((hit) => hit.score > 0)
-      .sort((a, b2) => b2.score - a.score || a.text.localeCompare(b2.text))
-      .slice(0, limit);
-  }
+      .filter((item) => item.hits > 0)
+      .sort((a, b) => b.hits - a.hits);
+
+    const quotes = rankedSentences.slice(0, 3).map((item) => item.sentence);
+    return {
+      lesson,
+      quotes,
+      matchedCount: matched.length,
+      ratio,
+      score: matched.length + ratio,
+    };
+  });
+
+  // Require strong overlap so out-of-course topics (like Terraform or Redux) are not matched.
+  return scored
+    .filter((item) => item.quotes.length > 0 && (item.matchedCount >= 2 || item.ratio >= 0.5))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2);
 }

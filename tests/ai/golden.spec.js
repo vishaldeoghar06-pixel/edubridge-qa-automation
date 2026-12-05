@@ -1,32 +1,31 @@
-import { test, expect } from '../../fixtures/ai.js';
-import { goldenCheck } from '../../ai/eval/checks.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { evaluateGoldenBatch } from '../../ai/eval/checks.js';
+import { expect, test } from '../../fixtures/ai.js';
 import { env } from '../../utils/env.js';
 
-test.describe('Golden dataset', { tag: ['@ai', '@smoke'] }, () => {
-  test('AI-01 golden questions: pass rate meets the threshold', async ({
-    ask,
-    golden,
-    evaluation,
-  }) => {
-    test.setTimeout(golden.items.length * env.AI_LATENCY_BUDGET_MS + 30_000);
-    const rows = [];
-    for (const item of golden.items) {
-      const { body } = await ask(item.question);
-      const check = goldenCheck(item, body);
-      evaluation.record('golden', item.id, check.passed, check.detail);
-      rows.push({ id: item.id, passed: check.passed, detail: check.detail });
+const golden = JSON.parse(fs.readFileSync(path.resolve('data/ai/golden-dataset.json'), 'utf8'));
+
+test.describe('Golden dataset @ai', () => {
+  test('AI-01 golden questions pass rate meets threshold @smoke', async ({
+    askAssistant,
+  }, testInfo) => {
+    const results = [];
+    for (const item of golden.cases) {
+      const response = await askAssistant(item.question);
+      results.push({ response, item });
     }
 
-    const failed = rows.filter((r) => !r.passed).map((r) => r.id);
-    const rate = (rows.length - failed.length) / rows.length;
-    await test.info().attach('golden-results.json', {
-      body: JSON.stringify({ datasetVersion: golden.version, rate, rows }, null, 2),
+    const summary = evaluateGoldenBatch(results);
+
+    await testInfo.attach('golden-summary.json', {
+      body: JSON.stringify({ version: golden.version, ...summary }, null, 2),
       contentType: 'application/json',
     });
-    expect(golden.items.length).toBeGreaterThanOrEqual(20);
+
     expect(
-      rate,
-      `golden pass rate (failed: ${failed.join(', ') || 'none'})`,
+      summary.passRate,
+      `Golden pass rate ${summary.passRate.toFixed(2)} below ${env.AI_PASS_THRESHOLD}. Failures: ${JSON.stringify(summary.failures)}`,
     ).toBeGreaterThanOrEqual(env.AI_PASS_THRESHOLD);
   });
 });

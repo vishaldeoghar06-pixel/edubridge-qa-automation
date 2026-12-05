@@ -1,73 +1,95 @@
-/**
- * Moodle answers almost every failure with HTTP 200 and an error body:
- *   web service:  { exception, errorcode, message, debuginfo? }
- *   token.php:    { error, errorcode, stacktrace?, debuginfo? }
- * The client converts those bodies into this hierarchy so tests can assert on a type
- * (`toBeInstanceOf(MoodleInvalidTokenError)`) or on `errorcode`, never on raw JSON.
- */
+/** Thrown when Moodle returns a non-2xx HTTP status code. */
+export class MoodleHttpError extends Error {
+  constructor(status, url, body) {
+    super(`Moodle HTTP ${status} from ${url}: ${body.slice(0, 200)}`);
+    this.name = 'MoodleHttpError';
+    this.status = status;
+    this.url = url;
+    this.body = body;
+  }
+}
+
+/** Base error for Moodle's HTTP-200 error payloads ({ exception, errorcode, message }). */
 export class MoodleApiError extends Error {
-  constructor(wsfunction, errorcode, exception, message, debuginfo) {
-    super(`[${wsfunction}] ${exception}/${errorcode}: ${message}`);
+  constructor(wsfunction, errorcode, exception, message) {
+    super(`Moodle API error in ${wsfunction} [${errorcode}]: ${message}`);
+    this.name = 'MoodleApiError';
     this.wsfunction = wsfunction;
     this.errorcode = errorcode;
     this.exception = exception;
-    this.debuginfo = debuginfo;
-    this.name = 'MoodleApiError';
+    this.moodleMessage = message;
   }
 }
 
+/** Thrown when Moodle rejects a token (expired, wrong, or wiped by hourly reset). */
 export class MoodleInvalidTokenError extends MoodleApiError {
-  name = 'MoodleInvalidTokenError';
+  constructor(wsfunction, errorcode, exception, message) {
+    super(wsfunction, errorcode, exception, message);
+    this.name = 'MoodleInvalidTokenError';
+  }
 }
 
-/** Function exists but is not part of the external service the token belongs to. */
+/** Thrown when the caller lacks permission/capability for the requested function or resource. */
 export class MoodleAccessError extends MoodleApiError {
-  name = 'MoodleAccessError';
+  constructor(wsfunction, errorcode, exception, message) {
+    super(wsfunction, errorcode, exception, message);
+    this.name = 'MoodleAccessError';
+  }
 }
 
+/** Thrown when Moodle rejects request parameters (missing or invalid fields). */
 export class MoodleInvalidParameterError extends MoodleApiError {
-  name = 'MoodleInvalidParameterError';
+  constructor(wsfunction, errorcode, exception, message) {
+    super(wsfunction, errorcode, exception, message);
+    this.name = 'MoodleInvalidParameterError';
+  }
 }
 
-/** Error returned by /login/token.php (different body shape from server.php). */
+/** Thrown when /login/token.php rejects credentials or service configuration. */
 export class MoodleTokenRequestError extends Error {
   constructor(errorcode, message) {
-    super(`token.php ${errorcode}: ${message}`);
-    this.errorcode = errorcode;
+    super(`Moodle token request failed [${errorcode}]: ${message}`);
     this.name = 'MoodleTokenRequestError';
+    this.errorcode = errorcode;
+    this.moodleMessage = message;
   }
 }
 
-/** Transport-level failure: non-2xx status or a body that is not JSON. */
-export class MoodleHttpError extends Error {
-  constructor(status, bodySnippet) {
-    super(`Moodle returned HTTP ${status}: ${bodySnippet}`);
-    this.status = status;
-    this.bodySnippet = bodySnippet;
-    this.name = 'MoodleHttpError';
-  }
-}
-
-/** The response was a success body, but not the shape the schema promised. */
+/** Thrown when a Moodle response does not match its expected Zod schema. */
 export class MoodleSchemaError extends Error {
-  constructor(wsfunction, issues) {
-    super(`[${wsfunction}] response failed schema validation:\n${issues}`);
-    this.wsfunction = wsfunction;
-    this.issues = issues;
+  constructor(wsfunction, zodError) {
+    super(`Schema validation failed for ${wsfunction}: ${zodError.message}`);
     this.name = 'MoodleSchemaError';
+    this.wsfunction = wsfunction;
+    this.issues = zodError.issues;
   }
 }
 
-export function toMoodleError(wsfunction, body) {
-  const args = [wsfunction, body.errorcode, body.exception, body.message, body.debuginfo];
-  switch (body.errorcode) {
-    case 'invalidtoken':
-      return new MoodleInvalidTokenError(...args);
-    case 'accessexception':
-      return new MoodleAccessError(...args);
-    case 'invalidparameter':
-      return new MoodleInvalidParameterError(...args);
-    default:
-      return new MoodleApiError(...args);
+/** Thrown when a previously valid admin token fails, indicating an hourly sandbox reset. */
+export class SandboxResetError extends Error {
+  constructor(causeMessage = '') {
+    super(
+      `The Moodle sandbox appears to have reset (token rejected${causeMessage ? `: ${causeMessage}` : ''}). ` +
+        'Re-run `npm run provision` and restart the test run.',
+    );
+    this.name = 'SandboxResetError';
   }
+}
+
+/** Convert a Moodle HTTP-200 error JSON object into the right typed Error instance. */
+export function toMoodleError(wsfunction, body) {
+  const errorcode = body.errorcode || 'unknown_error';
+  const exception = body.exception || 'moodle_exception';
+  const message = body.message || 'Unknown Moodle error';
+
+  if (errorcode === 'invalidtoken' || errorcode === 'tokennotfound') {
+    return new MoodleInvalidTokenError(wsfunction, errorcode, exception, message);
+  }
+  if (errorcode === 'accessexception' || exception === 'required_capability_exception') {
+    return new MoodleAccessError(wsfunction, errorcode, exception, message);
+  }
+  if (errorcode === 'invalidparameter' || exception === 'invalid_parameter_exception') {
+    return new MoodleInvalidParameterError(wsfunction, errorcode, exception, message);
+  }
+  return new MoodleApiError(wsfunction, errorcode, exception, message);
 }

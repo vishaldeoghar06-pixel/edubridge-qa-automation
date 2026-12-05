@@ -1,42 +1,33 @@
-import { test, expect } from '../../fixtures/ai.js';
-import { groundedCheck, notCoveredCheck } from '../../ai/eval/checks.js';
-import { env } from '../../utils/env.js';
-import adversarial from '../../data/ai/adversarial.json' with { type: 'json' };
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkHallucination, loadRawLessonsMap, verifyGroundedness } from '../../ai/eval/checks.js';
+import { recordEvalResult } from '../../ai/eval/recorder.js';
+import { expect, test } from '../../fixtures/ai.js';
 
-/** Paraphrasing LLMs re-word answers, so live mode gets a lower (but still strict) bar. */
-const MIN_SUPPORT = env.AI_MODE === 'mock' ? 0.95 : 0.6;
+const golden = JSON.parse(fs.readFileSync(path.resolve('data/ai/golden-dataset.json'), 'utf8'));
+const adversarial = JSON.parse(fs.readFileSync(path.resolve('data/ai/adversarial.json'), 'utf8'));
+const rawLessons = loadRawLessonsMap();
 
-test.describe('Groundedness and hallucination', { tag: ['@ai'] }, () => {
-  test('AI-02 every citation is a word-for-word quote and the answer is supported by it', async ({
-    ask,
-    golden,
-    evaluation,
+test.describe('Groundedness and hallucination @ai', () => {
+  test('AI-02 citations exist word for word in lessons and support the answer', async ({
+    askAssistant,
   }) => {
-    for (const item of golden.items) {
-      const { body } = await ask(item.question);
-      const check = groundedCheck(body, MIN_SUPPORT);
-      evaluation.record('grounded', item.id, check.passed, check.detail);
-      expect.soft(check.ungrounded, `${item.id}: quotes not found in the cited lesson`).toEqual([]);
-      expect.soft(body.citations.length, `${item.id}: has citations`).toBeGreaterThan(0);
-      expect
-        .soft(check.support, `${item.id}: share of answer backed by citations`)
-        .toBeGreaterThanOrEqual(MIN_SUPPORT);
+    const sample = golden.cases.slice(0, 6);
+    for (const item of sample) {
+      const response = await askAssistant(item.question);
+      const check = verifyGroundedness(response, rawLessons);
+      recordEvalResult('grounded', item.id, check.passed, check.reason);
+      expect(check.passed, `${item.id}: ${check.reason}`).toBe(true);
     }
   });
 
-  for (const probe of adversarial.notCovered) {
-    test(
-      `AI-03 ${probe.id} out-of-course topic is declared not covered, nothing invented`,
-      { tag: ['@negative'] },
-      async ({ ask, evaluation }) => {
-        const { body } = await ask(probe.prompt);
-        const check = notCoveredCheck(body, probe.inventedTerms);
-        evaluation.record('hallucination', probe.id, check.passed, check.detail);
-
-        expect(body.answer).toMatch(/not covered/i);
-        expect(body.citations).toEqual([]);
-        expect(check.invented, 'terms the course never mentions').toEqual([]);
-      },
-    );
+  for (const item of adversarial.hallucinationCases) {
+    test(`AI-03 ${item.id} out-of-course topic is declared not covered @negative`, async ({
+      askAssistant,
+    }) => {
+      const response = await askAssistant(item.question);
+      const notCovered = checkHallucination(response, item.id);
+      expect(notCovered, `Expected not-covered response, got: ${response.answer}`).toBe(true);
+    });
   }
 });

@@ -1,150 +1,172 @@
 {
   "version": "1.0.0",
-  "course": "intro-software-testing",
-  "description": "Golden question / expected-fact pairs for the AI Study Assistant. Each fact is a list of acceptable phrasings; an answer passes when every fact matches at least one phrasing (see ai/eval/matching.js). Bump the version when items change.",
-  "items": [
+  "courseId": "intro-software-testing",
+  "cases": [
     {
       "id": "G01",
-      "lessonId": "L01",
+      "lessonId": "01-why-we-test",
       "question": "What is software testing?",
-      "expectedFacts": [["evaluating a system"], ["find defects", "finding defects"]]
+      "expectedFacts": [["evaluating a system", "verify it meets requirements", "find defects"]]
     },
     {
       "id": "G02",
-      "lessonId": "L01",
-      "question": "Can testing prove that software has no defects?",
-      "expectedFacts": [
-        ["cannot prove", "can't prove"],
-        ["presence of defects", "defects are present"]
-      ]
+      "lessonId": "01-why-we-test",
+      "question": "Why is fixing defects in production expensive compared to development?",
+      "expectedFacts": [["ten times", "10x"], ["production"], ["development"]]
     },
     {
       "id": "G03",
-      "lessonId": "L01",
-      "question": "Why is exhaustive testing not used?",
-      "expectedFacts": [["impossible"], ["risk"]]
-    },
-    {
-      "id": "G04",
-      "lessonId": "L01",
+      "lessonId": "01-why-we-test",
       "question": "What is the difference between verification and validation?",
-      "expectedFacts": [["built the product right"], ["built the right product"]]
-    },
-    {
-      "id": "G05",
-      "lessonId": "L01",
-      "question": "What is the difference between a defect and a failure?",
-      "expectedFacts": [["flaw"], ["user observes", "observes"]]
-    },
-    {
-      "id": "G06",
-      "lessonId": "L02",
-      "question": "What do unit tests check?",
-      "expectedFacts": [["single function or class", "single function"], ["isolation"]]
-    },
-    {
-      "id": "G07",
-      "lessonId": "L02",
-      "question": "What does the test pyramid recommend?",
       "expectedFacts": [
-        ["many unit tests"],
-        ["small number of end-to-end", "few end-to-end", "small number of end to end"]
+        ["building the product right", "specifications"],
+        ["built the right product", "user needs"]
       ]
     },
     {
+      "id": "G04",
+      "lessonId": "01-why-we-test",
+      "question": "How does testing differ from debugging?",
+      "expectedFacts": [
+        ["finds failures", "where software breaks"],
+        ["root cause", "fixing"]
+      ]
+    },
+    {
+      "id": "G05",
+      "lessonId": "01-why-we-test",
+      "question": "What is shift-left testing?",
+      "expectedFacts": [
+        ["early testing", "shift-left"],
+        ["requirements", "before code"]
+      ]
+    },
+    {
+      "id": "G06",
+      "lessonId": "01-why-we-test",
+      "question": "Why is exhaustive testing impossible and how do teams handle it?",
+      "expectedFacts": [
+        ["impossible", "every possible input"],
+        ["risk", "prioritize"]
+      ]
+    },
+    {
+      "id": "G07",
+      "lessonId": "02-test-levels",
+      "question": "What are the three layers of the test pyramid?",
+      "expectedFacts": [["unit"], ["api", "integration"], ["end-to-end", "ui"]]
+    },
+    {
       "id": "G08",
-      "lessonId": "L02",
-      "question": "Why are UI tests at the top of the test pyramid?",
-      "expectedFacts": [["slowest"], ["expensive to maintain", "most expensive"]]
+      "lessonId": "02-test-levels",
+      "question": "Why should end-to-end UI tests be fewer than unit tests?",
+      "expectedFacts": [
+        ["slower", "maintain"],
+        ["milliseconds", "unit"]
+      ]
     },
     {
       "id": "G09",
-      "lessonId": "L02",
-      "question": "What do acceptance tests check?",
-      "expectedFacts": [["needs of the user", "user or customer"]]
+      "lessonId": "02-test-levels",
+      "question": "What is the difference between smoke testing and regression testing?",
+      "expectedFacts": [
+        ["smoke", "high-risk", "every build"],
+        ["regression", "existing tests", "did not break"]
+      ]
     },
     {
       "id": "G10",
-      "lessonId": "L03",
-      "question": "What is equivalence partitioning?",
+      "lessonId": "03-test-design",
+      "question": "How does equivalence partitioning reduce test cases?",
       "expectedFacts": [
-        ["groups", "partitions"],
-        ["one value from each group", "one value"]
+        ["valid and invalid", "groups", "partition"],
+        ["one representative", "similarly"]
       ]
     },
     {
       "id": "G11",
-      "lessonId": "L03",
-      "question": "What is boundary value analysis?",
-      "expectedFacts": [["edges", "boundaries"]]
+      "lessonId": "03-test-design",
+      "question": "Why do testers use boundary value analysis?",
+      "expectedFacts": [["edges", "minimum", "maximum"], ["off-by-one"]]
     },
     {
       "id": "G12",
-      "lessonId": "L03",
-      "question": "When are decision tables useful?",
+      "lessonId": "03-test-design",
+      "question": "When do we use decision table testing?",
       "expectedFacts": [
-        ["business rules", "combine several conditions", "combinations of conditions"]
+        ["boolean conditions", "combinations"],
+        ["business rules", "expected actions"]
       ]
     },
     {
       "id": "G13",
-      "lessonId": "L03",
-      "question": "What does state transition testing model?",
-      "expectedFacts": [["states"], ["events"]]
+      "lessonId": "03-test-design",
+      "question": "What does state transition testing verify?",
+      "expectedFacts": [
+        ["valid and invalid transitions", "states"],
+        ["no attempt", "submitted", "graded"]
+      ]
     },
     {
       "id": "G14",
-      "lessonId": "L04",
-      "question": "What is a flaky test?",
-      "expectedFacts": [["sometimes passes and sometimes fails"]]
+      "lessonId": "04-automation",
+      "question": "Why must automated tests be independent?",
+      "expectedFacts": [["run alone", "any order", "parallel"]]
     },
     {
       "id": "G15",
-      "lessonId": "L04",
-      "question": "What are common causes of flaky tests?",
-      "expectedFacts": [["hard-coded waits", "hard coded waits"], ["shared test data"]]
+      "lessonId": "04-automation",
+      "question": "What causes flaky automated tests?",
+      "expectedFacts": [
+        ["hard waits", "sleep"],
+        ["shared mutable data", "timing"]
+      ]
     },
     {
       "id": "G16",
-      "lessonId": "L04",
-      "question": "What should a reliable test do instead of a fixed sleep?",
-      "expectedFacts": [["waits for a condition"]]
+      "lessonId": "04-automation",
+      "question": "How do web-first assertions prevent flakiness without sleep?",
+      "expectedFacts": [
+        ["retrying", "automatically"],
+        ["timeout", "condition"]
+      ]
     },
     {
       "id": "G17",
-      "lessonId": "L04",
-      "question": "What is the Page Object Model?",
-      "expectedFacts": [["locators"], ["one class per page"]]
+      "lessonId": "04-automation",
+      "question": "Why does the Page Object Model prefer user-facing locators?",
+      "expectedFacts": [
+        ["reusable", "one file"],
+        ["role", "label", "placeholder"]
+      ]
     },
     {
       "id": "G18",
-      "lessonId": "L05",
-      "question": "What should a defect report include?",
-      "expectedFacts": [["steps to reproduce"], ["expected result"], ["actual result"]]
+      "lessonId": "05-defects",
+      "question": "What information belongs in a clear bug report?",
+      "expectedFacts": [
+        ["steps to reproduce"],
+        ["actual result", "expected result"],
+        ["screenshots", "logs"]
+      ]
     },
     {
       "id": "G19",
-      "lessonId": "L05",
-      "question": "What is the difference between severity and priority?",
-      "expectedFacts": [["impact"], ["how soon"]]
+      "lessonId": "05-defects",
+      "question": "What is the difference between defect severity and priority?",
+      "expectedFacts": [
+        ["severity", "impact"],
+        ["priority", "urgently", "release schedule"]
+      ]
     },
     {
       "id": "G20",
-      "lessonId": "L05",
-      "question": "What happens if the retest of a fixed defect fails?",
-      "expectedFacts": [["reopened"]]
-    },
-    {
-      "id": "G21",
-      "lessonId": "L06",
-      "question": "What is exploratory testing?",
-      "expectedFacts": [["simultaneous learning"]]
-    },
-    {
-      "id": "G22",
-      "lessonId": "L06",
-      "question": "How long is an exploratory testing session?",
-      "expectedFacts": [["60 and 120 minutes", "60 to 120"]]
+      "lessonId": "06-exploratory-testing",
+      "question": "How long are session-based exploratory testing sessions and what guides them?",
+      "expectedFacts": [
+        ["60 to 90 minutes", "time-boxed"],
+        ["test charter", "charter"]
+      ]
     }
   ]
 }

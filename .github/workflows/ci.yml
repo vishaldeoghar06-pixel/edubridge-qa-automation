@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # 02:07 UTC: just after the sandbox's hourly reset, so a ~30 min run finishes well before 03:00.
+  # 02:07 UTC: starts right after the sandbox's 02:00 UTC hourly reset.
   schedule:
     - cron: '7 2 * * *'
   workflow_dispatch:
@@ -19,6 +19,7 @@ permissions:
 env:
   MOODLE_BASE_URL: ${{ vars.MOODLE_BASE_URL || 'https://sandbox.moodledemo.net' }}
   MOODLE_ADMIN_PASSWORD: ${{ secrets.MOODLE_ADMIN_PASSWORD }}
+  MOODLE_MANAGER_PASSWORD: ${{ secrets.MOODLE_MANAGER_PASSWORD }}
   MOODLE_TEACHER_PASSWORD: ${{ secrets.MOODLE_TEACHER_PASSWORD }}
   MOODLE_STUDENT_PASSWORD: ${{ secrets.MOODLE_STUDENT_PASSWORD }}
   MOODLE_GENERATED_USER_PASSWORD: ${{ secrets.MOODLE_GENERATED_USER_PASSWORD }}
@@ -26,7 +27,7 @@ env:
 
 jobs:
   quality:
-    name: Lint, format, type-check
+    name: Lint, format, typecheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,17 +44,14 @@ jobs:
     name: Provision Moodle + Newman
     needs: quality
     runs-on: ubuntu-latest
-    # Official Playwright image, pinned to the @playwright/test version in package.json.
     container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
     env:
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-prov
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
-      # Idempotent: on an already-provisioned site this only logs in and fetches the token.
-      # Done once here so the parallel shards below never race to create the service.
       - run: npx playwright test --project=provision --reporter=list
-      - name: Mask the admin token in logs
+      - name: Mask admin token in logs
         run: |
           TOKEN=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.auth/provision.json','utf8')).adminToken)")
           echo "::add-mask::$TOKEN"
@@ -69,22 +67,19 @@ jobs:
     name: UI shard ${{ matrix.shard }}/3
     needs: provision-newman
     runs-on: ubuntu-latest
-    # Official Playwright image, pinned to the @playwright/test version in package.json.
     container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     env:
-      # One run id per shard: shards run at the same time and each one's final cleanup check
-      # must only look at its own data.
+      # Unique run ID per shard so each shard's cleanup verification checks only its own records.
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}
       WORKERS: 2
       HOME: /root
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
-      # Nightly also covers WebKit (bonus); PRs run Chromium + Firefox.
       - name: Run UI tests
         run: >
           npx playwright test --project=chromium --project=firefox
@@ -113,7 +108,6 @@ jobs:
     name: API tests
     needs: provision-newman
     runs-on: ubuntu-latest
-    # Official Playwright image, pinned to the @playwright/test version in package.json.
     container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
     env:
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-api
@@ -145,10 +139,8 @@ jobs:
     name: AI suite (${{ github.event_name == 'schedule' && 'live' || 'mock' }})
     needs: quality
     runs-on: ubuntu-latest
-    # Official Playwright image, pinned to the @playwright/test version in package.json.
     container: { image: 'mcr.microsoft.com/playwright:v1.63.0-noble' }
     env:
-      # Mock on every PR/push (no key, deterministic); live only on the nightly schedule.
       AI_MODE: ${{ github.event_name == 'schedule' && 'live' || 'mock' }}
       AI_LATENCY_BUDGET_MS: ${{ github.event_name == 'schedule' && '15000' || '3000' }}
       LLM_API_KEY: ${{ github.event_name == 'schedule' && secrets.LLM_API_KEY || '' }}
@@ -189,6 +181,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
@@ -207,6 +203,11 @@ jobs:
         with:
           name: playwright-html-report
           path: playwright-report/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: allure-results
+          path: allure-results/
           retention-days: 30
       - uses: actions/upload-artifact@v4
         with:

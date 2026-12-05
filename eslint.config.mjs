@@ -40,7 +40,14 @@ export default [
     },
   },
   {
-    files: ['tests/**/*.js', 'fixtures/**/*.js', 'pages/**/*.js', 'components/**/*.js'],
+    files: [
+      'tests/**/*.js',
+      'fixtures/**/*.js',
+      'pages/**/*.js',
+      'components/**/*.js',
+      'data/ui/**/*.js',
+      'utils/ui/**/*.js',
+    ],
     ...playwright.configs['flat/recommended'],
     rules: {
       ...playwright.configs['flat/recommended'].rules,

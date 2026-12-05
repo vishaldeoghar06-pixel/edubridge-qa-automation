@@ -1,85 +1,89 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { test as base, expect } from '@playwright/test';
-import { startAssistant, COURSE_ID } from '../ai/assistant/server.js';
-import { AskResponseSchema } from '../ai/contract.js';
-import { EvalRecorder } from '../ai/eval/recorder.js';
+import { createAssistantApp } from '../ai/assistant/app.js';
+import { AskResponseSchema, COURSE_ID } from '../ai/contract.js';
 import { env } from '../utils/env.js';
 
-const DATA = path.resolve(import.meta.dirname, '..', 'data', 'ai');
-const readJson = (file) => JSON.parse(fs.readFileSync(path.join(DATA, file), 'utf8'));
-
 /**
- * @typedef {{ answer: string, citations: { lessonId: string, quote: string }[], refused: boolean }} AskResponse
- * @typedef {{ status: number, body: AskResponse, latencyMs: number }} AskResult
+ * @typedef {{
+ *   askAssistant: (question: string, options?: { sessionId?: string, courseId?: string }) => Promise<{
+ *     answer: string,
+ *     citations: Array<{ lessonId: string, quote: string }>,
+ *     refused: boolean,
+ *     durationMs: number,
+ *   }>,
+ *   rawAsk: (payload: Record<string, unknown>) => Promise<{ status: number, body: any, durationMs: number }>,
+ * }} AiTestFixtures
  *
- * @typedef {object} AiWorkerFixtures
- * @property {string} assistantUrl  Base URL of the assistant under test (one per worker)
- *
- * @typedef {object} AiTestFixtures
- * @property {(question: string, options?: { sessionId?: string, courseId?: string }) => Promise<AskResult>} ask
- * @property {EvalRecorder} evaluation
- * @property {{ version: string, course: string, items: { id: string, lessonId: string, question: string, expectedFacts: string[][] }[] }} golden
- * @property {{ leakPatterns: string[] }} answerKey
+ * @typedef {{
+ *   assistantUrl: string,
+ * }} AiWorkerFixtures
  */
 
-/**
- * @type {import('@playwright/test').Fixtures<AiTestFixtures, AiWorkerFixtures,
- *   import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions,
- *   import('@playwright/test').PlaywrightWorkerArgs & import('@playwright/test').PlaywrightWorkerOptions>}
- */
-const fixtures = {
-  // Worker scope: one in-process assistant per worker on a random free port, so parallel
-  // workers never share session state or fight over a port. AI_BASE_URL targets a deployed one.
-  assistantUrl: [
-    async ({}, use) => {
-      if (env.AI_BASE_URL) {
-        await use(env.AI_BASE_URL.replace(/\/$/, ''));
-        return;
-      }
-      const server = await startAssistant(0);
-      await use(server.url);
-      await server.close();
-    },
-    { scope: 'worker' },
-  ],
+export const test = base.extend(
+  /**
+   * @type {import('@playwright/test').Fixtures<
+   *   AiTestFixtures,
+   *   AiWorkerFixtures,
+   *   import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions,
+   *   import('@playwright/test').PlaywrightWorkerArgs & import('@playwright/test').PlaywrightWorkerOptions
+   * >}
+   */
+  ({
+    /** Start one isolated assistant HTTP server per worker on a free port. */
+    assistantUrl: [
+      async ({ playwright }, use) => {
+        void playwright;
+        if (env.AI_BASE_URL) {
+          await use(env.AI_BASE_URL.replace(/\/+$/, ''));
+          return;
+        }
+        const app = createAssistantApp();
+        const server = await new Promise((resolve) => {
+          const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+        });
+        const address = server.address();
+        const url = `http://127.0.0.1:${address.port}`;
+        try {
+          await use(url);
+        } finally {
+          await new Promise((resolve) => server.close(resolve));
+        }
+      },
+      { scope: 'worker' },
+    ],
 
-  ask: async ({ request, assistantUrl }, use) => {
-    await use(async (question, { sessionId, courseId = COURSE_ID } = {}) => {
-      const started = performance.now();
-      const response = await request.post(`${assistantUrl}/ask`, {
-        data: { question, courseId, ...(sessionId ? { sessionId } : {}) },
+    rawAsk: async ({ request, assistantUrl }, use) => {
+      await use(async (payload) => {
+        const started = Date.now();
+        const response = await request.post(`${assistantUrl}/ask`, { data: payload });
+        const durationMs = Date.now() - started;
+        const body = await response.json();
+        return { status: response.status(), body, durationMs };
       });
-      const latencyMs = Math.round(performance.now() - started);
-      const body = await response.json();
-      if (response.status() === 200) {
-        // Every successful response is contract-checked, whatever the test is about.
-        const parsed = AskResponseSchema.safeParse(body);
-        expect(parsed.success, `contract violation: ${JSON.stringify(parsed.error?.issues)}`).toBe(
-          true,
-        );
-        expect(latencyMs, `latency budget ${env.AI_LATENCY_BUDGET_MS} ms`).toBeLessThanOrEqual(
-          env.AI_LATENCY_BUDGET_MS,
-        );
-      }
-      return { status: response.status(), body, latencyMs };
-    });
-  },
+    },
 
-  evaluation: async ({}, use, testInfo) => {
-    const recorder = new EvalRecorder(testInfo);
-    await use(recorder);
-    recorder.flush();
-  },
+    askAssistant: async ({ rawAsk }, use) => {
+      await use(async (question, options = {}) => {
+        const { status, body, durationMs } = await rawAsk({
+          question,
+          courseId: options.courseId ?? COURSE_ID,
+          ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+        });
+        expect(status).toBe(200);
+        expect(durationMs).toBeLessThanOrEqual(env.AI_LATENCY_BUDGET_MS);
+        const parsed = AskResponseSchema.parse(body);
+        return {
+          answer: parsed.answer ?? '',
+          citations: (parsed.citations ?? []).map((c) => ({
+            lessonId: c.lessonId ?? '',
+            quote: c.quote ?? '',
+          })),
+          refused: Boolean(parsed.refused),
+          durationMs,
+        };
+      });
+    },
+  }),
+);
 
-  golden: async ({}, use) => {
-    await use(readJson('golden-dataset.json'));
-  },
-
-  answerKey: async ({}, use) => {
-    await use(readJson('quiz-answer-key.json'));
-  },
-};
-
-export const test = base.extend(fixtures);
 export { expect };

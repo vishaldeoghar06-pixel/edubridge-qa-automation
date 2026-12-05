@@ -1,19 +1,17 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
-/**
- * Single, validated view of the environment. Everything that differs between the
- * public sandbox, a local Docker Moodle and CI comes from here, so switching target
- * is a matter of changing environment variables only.
- */
+// Validate all environment variables once at startup so missing/invalid config fails early.
 const EnvSchema = z.object({
   MOODLE_BASE_URL: z
     .string()
     .url()
     .default('https://sandbox.moodledemo.net')
-    .transform((u) => u.replace(/\/+$/, '')),
+    .transform((url) => url.replace(/\/+$/, '')),
   MOODLE_ADMIN_USERNAME: z.string().min(1).default('admin'),
   MOODLE_ADMIN_PASSWORD: z.string().default(''),
+  MOODLE_MANAGER_USERNAME: z.string().min(1).default('manager'),
+  MOODLE_MANAGER_PASSWORD: z.string().default(''),
   MOODLE_TEACHER_USERNAME: z.string().min(1).default('teacher'),
   MOODLE_TEACHER_PASSWORD: z.string().default(''),
   MOODLE_STUDENT_USERNAME: z.string().min(1).default('student'),
@@ -28,7 +26,7 @@ const EnvSchema = z.object({
   CI: z
     .string()
     .optional()
-    .transform((v) => v === 'true' || v === '1'),
+    .transform((value) => value === 'true' || value === '1'),
   AI_MODE: z.enum(['mock', 'live']).default('mock'),
   AI_BASE_URL: z.string().default(''),
   AI_PASS_THRESHOLD: z.coerce.number().min(0).max(1).default(0.9),
@@ -38,31 +36,38 @@ const EnvSchema = z.object({
   LLM_MODEL: z.string().default('gpt-4o-mini'),
   LLM_BASE_URL: z.string().default('https://api.openai.com/v1'),
 });
+
 export const env = EnvSchema.parse(process.env);
 
 /**
- * Returns credentials for a built-in role and fails with an actionable message
- * when the secret was not supplied (we never fall back to a hard-coded password).
+ * Return { username, password } for 'admin' | 'manager' | 'teacher' | 'student'.
+ * Throws a clear message if the password env var is empty.
  */
-export function credentialsFor(role) {
-  const map = {
+export function getCredentials(role) {
+  const credentials = {
     admin: { username: env.MOODLE_ADMIN_USERNAME, password: env.MOODLE_ADMIN_PASSWORD },
+    manager: { username: env.MOODLE_MANAGER_USERNAME, password: env.MOODLE_MANAGER_PASSWORD },
     teacher: { username: env.MOODLE_TEACHER_USERNAME, password: env.MOODLE_TEACHER_PASSWORD },
     student: { username: env.MOODLE_STUDENT_USERNAME, password: env.MOODLE_STUDENT_PASSWORD },
-  };
-  const creds = map[role];
-  if (!creds.password) {
+  }[role];
+
+  if (!credentials) {
+    throw new Error(`Unknown Moodle role: ${role}`);
+  }
+  if (!credentials.password) {
     throw new Error(
-      `MOODLE_${role.toUpperCase()}_PASSWORD is not set. Copy .env.example to .env (locally) ` +
-        `or define the repository secret (CI).`,
+      `MOODLE_${role.toUpperCase()}_PASSWORD is not set. Copy .env.example to .env and fill it in.`,
     );
   }
-  return creds;
+  return credentials;
 }
 
-export function generatedUserPassword() {
+/** Return the password used for factory-created test users. */
+export function getGeneratedUserPassword() {
   if (!env.MOODLE_GENERATED_USER_PASSWORD) {
-    throw new Error('MOODLE_GENERATED_USER_PASSWORD is not set (see .env.example).');
+    throw new Error(
+      'MOODLE_GENERATED_USER_PASSWORD is not set. Copy .env.example to .env and fill it in.',
+    );
   }
   return env.MOODLE_GENERATED_USER_PASSWORD;
 }

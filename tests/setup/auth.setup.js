@@ -1,23 +1,19 @@
 import { test as setup, expect } from '@playwright/test';
-import { LoginPage } from '../../pages/login-page.js';
-import { credentialsFor } from '../../utils/env.js';
-import { storageStatePath } from '../../utils/sandbox.js';
+import { LoginPage } from '../../pages/LoginPage.js';
+import { getCredentials } from '../../utils/env.js';
+import { authStatePath } from '../../utils/sandbox.js';
 
-/**
- * Logs each role in once through the real login form and saves cookies to .auth/<role>.json.
- * UI tests reuse these through the asAdmin / asTeacher / asStudent fixtures. Tests that test
- * login or logout never use them: logging out a stored session would invalidate it for every
- * other test sharing the file.
- */
-const roles = ['admin', 'teacher', 'student'];
-for (const role of roles) {
+const ROLES = ['admin', 'teacher', 'student'];
+
+for (const role of ROLES) {
   setup(`authenticate as ${role}`, async ({ page }) => {
-    const login = new LoginPage(page);
-    await login.goto();
-    await login.loginAndWaitForDashboard(credentialsFor(role));
-    const state = await page.context().storageState({ path: storageStatePath(role) });
-    expect(state.cookies.map((c) => c.name)).toContainEqual(
-      expect.stringMatching(/^MoodleSession/),
-    );
+    const { username, password } = getCredentials(role);
+    const loginPage = new LoginPage(page);
+
+    await loginPage.goto();
+    await loginPage.login(username, password);
+    await expect(page).toHaveURL(/\/my\//);
+
+    await page.context().storageState({ path: authStatePath(role) });
   });
 }

@@ -1,40 +1,26 @@
-import { randomBytes } from 'node:crypto';
+import crypto from 'node:crypto';
 import { env } from './env.js';
 
-/** Prefix shared by every record this framework creates; the cleanup sweeper keys on it. */
-export const DATA_PREFIX = 'EBQA';
+// One unique ID per test run so test records never collide on the shared sandbox.
+export const runId = env.RUN_ID || crypto.randomBytes(3).toString('hex');
 
-/**
- * One id per test run. CI sets RUN_ID per shard (e.g. `${run_id}-${attempt}-s2`) so shards
- * running in parallel never see each other's data. Locally a short random id is generated.
- * Playwright evaluates the config in every worker process, so the generated value is pinned in
- * process.env on first read to keep it identical across workers.
- */
-function resolveRunId() {
-  const fromEnv = env.RUN_ID || process.env.RUN_ID;
-  if (fromEnv) return sanitise(fromEnv);
-  const generated = `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
-  process.env.RUN_ID = generated;
-  return generated;
-}
-
-function sanitise(value) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .slice(0, 20);
-}
-export const runId = resolveRunId();
 let counter = 0;
 
 /**
- * Collision-free identifier: run id + worker index + per-process counter + random suffix.
- * Lowercase alphanumerics only, so it is valid in Moodle usernames, short names and emails.
+ * Build a unique short identifier safe for Moodle usernames and course shortnames.
+ * Example: ebqa_a1b2c3_w0_1
  */
-export function uniqueId(workerIndex) {
+export function makeUniqueShortName(prefix = 'ebqa', workerIndex = 0) {
   counter += 1;
-  return `${DATA_PREFIX.toLowerCase()}${runId}w${workerIndex}n${counter}${randomBytes(2).toString('hex')}`;
+  const suffix = crypto.randomBytes(2).toString('hex');
+  return `${prefix}_${runId}_w${workerIndex}_${counter}_${suffix}`.toLowerCase();
 }
 
-/** Marker every human-readable name carries, e.g. "EBQA[k3x9a1b2] Algebra 101". */
-export const runMarker = `${DATA_PREFIX}[${runId}]`;
+/**
+ * Build a readable unique display name stamped with the run ID.
+ * Example: EBQA[a1b2c3] Course 1
+ */
+export function makeUniqueTitle(label, workerIndex = 0) {
+  counter += 1;
+  return `EBQA[${runId}] ${label} w${workerIndex}-${counter}`;
+}
